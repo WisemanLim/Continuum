@@ -1464,7 +1464,7 @@ func (a *app) scanCmd() *cobra.Command {
 			for _, g := range []struct {
 				tag string
 				es  []transfer.ScanEntry
-			}{{"ADDED", rep.Added}, {"REMOVED", rep.Removed}, {"MODIFIED", rep.Modified}, {"CORRUPT", rep.Corrupt}, {"PARTIAL", rep.Partials}} {
+			}{{"ADDED", rep.Added}, {"REMOVED", rep.Removed}, {"MODIFIED", rep.Modified}, {"CORRUPT", rep.Corrupt}, {"PARTIAL", rep.Partials}, {"UNREADABLE", rep.Unreadable}} {
 				for _, e := range g.es {
 					fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", g.tag, e.LogicalPath, e.Disk, e.Note)
 				}

@@ -76,6 +76,9 @@ type PlanRequest struct {
 	Transfers      int      `json:"transfers,omitempty"`
 	IdempotencyKey string   `json:"idempotency_key,omitempty"`
 	Window         string   `json:"window,omitempty"` // "22:00-06:00": run only inside this local-time window (FR-P10)
+	// Restricted limits a COPY source to Engine.CopyRoots. The API sets it for callers without the system
+	// permission; it is stored with the job because sources are checked again when they are read.
+	Restricted bool `json:"restricted,omitempty"`
 }
 
 // PlanResult is placement.Plan plus request context.
@@ -126,6 +129,11 @@ type Engine struct {
 	LeaseTTL time.Duration
 	// Now is the clock for time windows (tests replace it).
 	Now func() time.Time
+
+	// CopyRoots are the Controller-host folders a restricted COPY may read (CONTINUUM_COPY_ROOTS).
+	CopyRoots []string
+	// Private are the Controller's own files (keys, secrets, database): never copied, whoever asks.
+	Private []string
 
 	// NoDirect forces relaying node ↔ node copies through the Controller (CONTINUUM_DIRECT=off).
 	NoDirect bool
@@ -188,7 +196,10 @@ func (e *Engine) Plan(ctx context.Context, req PlanRequest) (*PlanResult, error)
 	var dirs int
 	switch req.Type {
 	case TypeCopy:
-		src, n, base, err := scan(req.Source, req.Include, append(append([]string{}, defaultExcludes...), req.Exclude...))
+		if req.Source, err = e.copySource(req.Source, req.Restricted); err != nil {
+			return nil, err
+		}
+		src, n, base, err := scan(req.Source, req.Include, append(append([]string{}, defaultExcludes...), req.Exclude...), e.Private...)
 		if err != nil {
 			return nil, core.Errf(core.CodeInvalid, "source: %v", err)
 		}

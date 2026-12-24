@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"continuum/internal/audit"
 	"continuum/internal/core"
 	"continuum/internal/nodefs"
@@ -67,6 +69,40 @@ func (e *Engine) Mkdir(ctx context.Context, volume, logical string, ordinal int)
 		return core.Object{}, err
 	}
 	return objs[0], nil
+}
+
+// renameNew renames from to a name that must be free. The catalog cannot answer that: files added directly on the
+// disk are unknown until the next scan, and a plain rename would silently replace them.
+//
+// shortcut: a file created between the check and the rename is still replaced; a no-replace rename needs a
+// per-OS call and a new agent command.
+func renameNew(ctx context.Context, fsys nodefs.FS, from, to string) error {
+	taken := func() error {
+		return core.Errf(core.CodeConflict, "%s already exists on the disk — scan the volume or choose another name", to)
+	}
+	st, err := fsys.Stat(ctx, to)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return err
+	case strings.EqualFold(from, to): // on a case-insensitive filesystem "to" may be the file being renamed
+		ents, err := fsys.ReadDir(ctx, filepath.Dir(to))
+		if err != nil {
+			return err
+		}
+		for _, e := range ents {
+			if norm.NFC.String(e.Name) == filepath.Base(to) {
+				return taken()
+			}
+		}
+	case st.IsDir: // an empty folder left behind by a delete may be reused
+		if ents, err := fsys.ReadDir(ctx, to); err != nil || len(ents) > 0 {
+			return taken()
+		}
+	default:
+		return taken()
+	}
+	return fsys.Rename(ctx, from, to)
 }
 
 // Rename renames a file or folder on every disk that holds it; rolls back on failure (FR-T14).
@@ -130,7 +166,7 @@ func (e *Engine) Rename(ctx context.Context, volume, from, to string) error {
 			rollback()
 			return err
 		}
-		if err := dfs.Rename(ctx, p, q); err != nil {
+		if err := renameNew(ctx, dfs, p, q); err != nil {
 			rollback()
 			return core.Errf(core.CodeConflict, "rename on %s failed: %v", d.Name, err)
 		}
@@ -343,7 +379,7 @@ func (e *Engine) Restore(ctx context.Context, tombID string) (core.Object, error
 	if err := dfs.MkdirAll(ctx, filepath.Dir(dst)); err != nil {
 		return core.Object{}, err
 	}
-	if err := dfs.Rename(ctx, src, dst); err != nil {
+	if err := renameNew(ctx, dfs, src, dst); err != nil {
 		return core.Object{}, err
 	}
 	nodefs.RemoveEmptyParents(ctx, dfs, filepath.Dir(src), d.DataRoot)

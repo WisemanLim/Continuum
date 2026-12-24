@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,11 +37,12 @@ type ScanReport struct {
 	Mode          string      `json:"mode"` // incremental | full
 	Disks         int         `json:"disks"`
 	Files         int         `json:"files_seen"`
-	Added         []ScanEntry `json:"added"`    // orphan → catalog (or review)
-	Removed       []ScanEntry `json:"removed"`  // catalog entry without a file (external delete)
-	Modified      []ScanEntry `json:"modified"` // size/mtime changed → metadata updated
-	Corrupt       []ScanEntry `json:"corrupt"`  // full mode: same size/mtime but different hash
-	Partials      []ScanEntry `json:"partials"` // stale partial files (dead jobs)
+	Added         []ScanEntry `json:"added"`                // orphan → catalog (or review)
+	Removed       []ScanEntry `json:"removed"`              // catalog entry without a file (external delete)
+	Modified      []ScanEntry `json:"modified"`             // size/mtime changed → metadata updated
+	Corrupt       []ScanEntry `json:"corrupt"`              // full mode: same size/mtime but different hash
+	Partials      []ScanEntry `json:"partials"`             // stale partial files (dead jobs)
+	Unreadable    []ScanEntry `json:"unreadable,omitempty"` // could not be read: their catalog entries are kept
 	PartialsFixed int         `json:"partials_removed"`
 	DirsRemoved   int         `json:"dirs_removed"`
 	Conflicts     int         `json:"conflicts_open"`
@@ -97,7 +99,7 @@ func (e *Engine) Scan(ctx context.Context, volume string, opt ScanOptions) (*Sca
 			return rep, err
 		}
 	}
-	if onlyDisk == "" && len(rep.Skipped) == 0 { // every disk seen: folders deleted outside Continuum leave the catalog
+	if onlyDisk == "" && len(rep.Skipped) == 0 && len(rep.Unreadable) == 0 { // every disk seen: folders deleted outside Continuum leave the catalog
 		rep.DirsRemoved = e.pruneDirs(ctx, v.ID, seenDirs)
 	}
 	n, err := e.DetectConflicts(ctx, v.ID, opt.Full)
@@ -145,13 +147,19 @@ func (e *Engine) scanDisk(ctx context.Context, v core.Volume, d core.Disk, opt S
 	if err != nil {
 		return err
 	}
+	var unreadable []string // paths whose state is unknown
 	hash := func(p string) (string, error) { return dfs.Hash(ctx, p) }
 	for _, en := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		rel := norm.NFC.String(en.Rel)
-		if isInternal(rel) || strings.HasPrefix(rel, ".trash/") {
+		if ignoredFile(rel) {
+			continue
+		}
+		if en.Err != "" {
+			unreadable = append(unreadable, rel)
+			rep.Unreadable = append(rep.Unreadable, ScanEntry{LogicalPath: "/" + rel, Disk: d.Name, Note: en.Err})
 			continue
 		}
 		p := filepath.Join(root, filepath.FromSlash(en.Rel))
@@ -160,9 +168,6 @@ func (e *Engine) scanDisk(ctx context.Context, v core.Volume, d core.Disk, opt S
 			continue
 		}
 		base := path.Base(rel)
-		if rel == disk.MarkerName || strings.HasPrefix(base, ".probe-") || base == ".DS_Store" || base == "Thumbs.db" || strings.HasPrefix(base, "._") {
-			continue
-		}
 		if m := partialRe.FindStringSubmatch(base); m != nil { // NFR-I03: never treat partials as files
 			if !activeJobs[m[1]] {
 				rep.Partials = append(rep.Partials, ScanEntry{LogicalPath: "/" + rel, Disk: d.Name, Note: "job " + m[1] + " not active"})
@@ -173,7 +178,7 @@ func (e *Engine) scanDisk(ctx context.Context, v core.Volume, d core.Disk, opt S
 			continue
 		}
 		mode := fs.FileMode(en.Mode)
-		if !(mode.IsRegular() || mode&fs.ModeSymlink != 0) {
+		if !storable(en.Mode) {
 			continue
 		}
 		rep.Files++
@@ -225,7 +230,7 @@ func (e *Engine) scanDisk(ctx context.Context, v core.Volume, d core.Disk, opt S
 	}
 	// catalog entries whose file is gone while the disk is ONLINE → external delete (tombstone, PRD §11.6)
 	for rel, o := range known {
-		if seen[rel] || busy[o.LogicalPath] {
+		if seen[rel] || busy[o.LogicalPath] || slices.ContainsFunc(unreadable, func(u string) bool { return rel == u || strings.HasPrefix(rel, u+"/") }) {
 			continue
 		}
 		e.C.DB.Exec(ctx, `INSERT INTO tombstones (tomb_id, volume_id, logical_path, disk_id, size_bytes, checksum, reason, deleted_by, deleted_at)
@@ -262,7 +267,7 @@ func (e *Engine) pruneDirs(ctx context.Context, volumeID string, seen map[string
 	for _, d := range gone {
 		var files int
 		e.C.DB.QueryRow(ctx, `SELECT COUNT(*) FROM objects WHERE volume_id=? AND (object_type='file' OR state='virtual') AND logical_path LIKE ? ESCAPE '\'`,
-			volumeID, likePrefix(d.p)).Scan(&files)
+			volumeID, store.EscapeLike(d.p)+"/%").Scan(&files)
 		if files == 0 && e.C.DeleteObject(ctx, d.id) == nil {
 			n++
 		}
@@ -270,13 +275,17 @@ func (e *Engine) pruneDirs(ctx context.Context, volumeID string, seen map[string
 	return n
 }
 
-func likePrefix(p string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return r.Replace(strings.TrimSuffix(p, "/")) + "/%"
+// ignoredFile: Continuum's own files and OS metadata inside a data root are not pool content.
+func ignoredFile(rel string) bool {
+	base := path.Base(rel)
+	return rel == ".trash" || strings.HasPrefix(rel, ".trash/") || rel == disk.MarkerName || strings.HasPrefix(base, ".probe-") ||
+		base == ".DS_Store" || base == "Thumbs.db" || strings.HasPrefix(base, "._")
 }
 
-func isInternal(rel string) bool {
-	return rel == ".trash" || strings.HasPrefix(rel, ".trash/")
+// storable: regular files and symbolic links are cataloged; devices, sockets and pipes are not.
+func storable(mode uint32) bool {
+	m := fs.FileMode(mode)
+	return m.IsRegular() || m&fs.ModeSymlink != 0
 }
 
 func (e *Engine) activeJobIDs(ctx context.Context) map[string]bool {
@@ -500,11 +509,14 @@ func (e *Engine) ResolveConflict(ctx context.Context, id, keep string) (*Conflic
 			if err != nil {
 				return nil, err
 			}
+			if _, err := e.C.Locate(ctx, volID, np); err == nil {
+				np = e.freeName(ctx, volID, e.fsOf(d), d.DataRoot, np)
+			}
 			dst, err := core.PhysicalPath(d.DataRoot, np)
 			if err != nil {
 				return nil, err
 			}
-			if err := e.fsOf(d).Rename(ctx, cand.Physical, dst); err != nil {
+			if err := renameNew(ctx, e.fsOf(d), cand.Physical, dst); err != nil {
 				return nil, err
 			}
 			e.C.DB.Exec(ctx, `UPDATE objects SET logical_path=?, name=?, physical_rel_path=?, state='ok', updated_at=? WHERE object_id=?`,

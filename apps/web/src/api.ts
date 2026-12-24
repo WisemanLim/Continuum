@@ -240,6 +240,7 @@ export interface ScanReport {
   modified: ScanEntry[];
   corrupt: ScanEntry[];
   partials: ScanEntry[];
+  unreadable?: ScanEntry[];
   partials_removed: number;
   conflicts_open: number;
   skipped_disks?: string[];
@@ -557,7 +558,7 @@ export const api = {
   diskDupes: (id: string) => call<DupeReport>("GET", `/v1/disks/${id}/dupes`),
   wipe: (id: string, confirm: string, passes = 1) => call<{ disk: string; files: number; bytes: number; passes: number }>("POST", `/v1/disks/${id}/wipe`, { confirm, passes }),
   reveal: (id: string) => call<{ opened: string }>("POST", `/v1/disks/${id}/reveal`, {}),
-  authStatus: () => call<{ enabled: boolean; oidc?: boolean }>("GET", "/v1/auth/status"),
+  authStatus: () => call<{ enabled: boolean; oidc?: boolean; setup_required?: boolean }>("GET", "/v1/auth/status"),
   me: () => call<Me>("GET", "/v1/auth/me"),
   login: (username: string, password: string, code = "") =>
     call<{ token: string; expires_at: string; user: User }>("POST", "/v1/auth/login", { username, password, code, client: "web" }),

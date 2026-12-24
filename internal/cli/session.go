@@ -180,6 +180,16 @@ func (a *app) authCmds() []*cobra.Command {
 			return patch(args[0], auth.Update{Disabled: &dis})
 		}})
 	}
+	for _, v := range []bool{true, false} {
+		link := v
+		use, short := "link-sso", "Let the next SSO login with this user name use the account"
+		if !link {
+			use, short = "unlink-sso", "Stop an account from being used through SSO (ends its sessions)"
+		}
+		uc.AddCommand(&cobra.Command{Use: use + " <username>", Short: short, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			return patch(args[0], auth.Update{LinkSSO: &link})
+		}})
+	}
 	uc.AddCommand(&cobra.Command{Use: "passwd <username>", Short: "Set a user's password (admin)", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		pw, err := a.readPassword("new password: ")
 		if err != nil {

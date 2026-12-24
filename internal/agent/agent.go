@@ -373,7 +373,62 @@ func (a *Agent) exec(ctx context.Context, c agentproto.Command) *agentproto.Resu
 	return res
 }
 
+// allowed reports whether p may be used: inside an offered root when roots are configured (`run --root`).
+func (a *Agent) allowed(p string) error {
+	for _, r := range a.Roots {
+		if nodefs.Under(p, r) {
+			return nil
+		}
+	}
+	if len(a.Roots) > 0 {
+		return fmt.Errorf("%s is not inside a folder offered with --root: %w", p, nodefs.ErrOutside)
+	}
+	return nil
+}
+
+// guard limits the paths of a command: always to the offered roots, and to a disk's data root for every
+// command that reads contents or changes files. nodefs refuses links that lead out of the data root.
+func (a *Agent) guard(c agentproto.Command) error {
+	var p struct{ Path, From, To, Final, Partial, Source, Peer string }
+	switch c.Op {
+	case agentproto.OpDiscover, agentproto.OpSmart: // whole-node inventory, no file access
+		return nil
+	}
+	if err := json.Unmarshal(c.Args, &p); err != nil {
+		return err
+	}
+	if c.Op == agentproto.OpSymlink {
+		p.From = "" // link text, not a path this command touches
+	}
+	if p.Peer != "" {
+		p.Source = "" // on the other node, which checks it
+	}
+	for _, x := range []string{p.Path, p.From, p.To, p.Final, p.Partial, p.Source} {
+		if x == "" {
+			continue
+		}
+		if err := a.allowed(x); err != nil {
+			return err
+		}
+		switch c.Op {
+		case agentproto.OpStat, agentproto.OpReadDir, agentproto.OpWalk, agentproto.OpStatFS, agentproto.OpProbe:
+			continue
+		}
+		root, _, ok := nodefs.SplitRoot(x)
+		if !ok {
+			return fmt.Errorf("%s: %w", x, nodefs.ErrOutside)
+		}
+		if err := nodefs.CheckRoot(root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (a *Agent) do(ctx context.Context, c agentproto.Command) (any, error) {
+	if err := a.guard(c); err != nil {
+		return nil, err
+	}
 	var p agentproto.PathArgs
 	decode := func(v any) error { return json.Unmarshal(c.Args, v) }
 	fs := a.FS
@@ -519,7 +574,7 @@ func (a *Agent) blobGet(ctx context.Context, id string) (io.ReadCloser, error) {
 }
 
 func (a *Agent) blobPut(ctx context.Context, id, path string) error {
-	f, err := os.Open(path)
+	f, err := nodefs.OpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return err
 	}

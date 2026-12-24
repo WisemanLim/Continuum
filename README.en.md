@@ -139,6 +139,7 @@ Remote nodes (agents over mTLS — the controller listens on `CONTINUUM_AGENT_AD
 ```bash
 bin/continuum node token --label nas-1                 # one-time token + the command to run
 # on the new node:
+# with --root the agent works only inside those folders (repeatable; links are resolved) — list every disk the node serves
 continuum-agent run --controller https://controller:8443 --token CTM1.… --root /srv/disk1   # enrolls on first start only
 continuum-agent service install --root /srv/disk1      # launchd / systemd / Windows service
 bin/continuum disk attach /srv/disk1 --node <node_id> --volume research-pool
@@ -150,6 +151,19 @@ Users and roles (logins are required from the moment the first user exists):
 bin/continuum user add admin --role system-admin && bin/continuum login admin
 bin/continuum user add ops --role operator
 ```
+
+First administrator: until a user exists, only the controller's own machine (`http://localhost:8080`, no login) may use the API. From another machine, through a reverse proxy, or with compose (requests reach the container from the Docker network), use `CONTINUUM_TOKEN` when it is set, otherwise the one-time setup token the controller prints at startup. It stops working once a user exists. The web UI asks for it; the CLI takes it as `--token`:
+
+```bash
+docker compose logs controller | grep "setup token"
+bin/continuum --token <setup token> user add admin --role system-admin
+```
+
+A proxy on the same machine that sends no `X-Forwarded-For` looks like a local request: create the first user, or set `CONTINUUM_TOKEN`, before you put one in front.
+
+- Copying from the controller host: only system admins may pick any folder. For other roles, list the folders in `CONTINUUM_COPY_ROOTS`; while it is empty their copies are refused. The controller's own keys, secrets and database are never copied.
+- Accounts: nobody can create, change or delete an account that ranks above their own, or raise anyone (themselves included) above it.
+- SSO: an account is tied to the provider's subject, not to its name. Accounts created by SSO are tied at their next login. To let SSO use an existing local account, an administrator runs `continuum user link-sso <username>` (undo: `unlink-sso`).
 
 Desktop and extension:
 
@@ -199,6 +213,7 @@ pnpm --filter @continuum/extension build              # .output/chrome-mv3 → c
 | `DATABASE_URL` | `sqlite:///./local.db` or `postgresql://…` (SQLite on local disk only, NFR-A04) |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | compose postgres |
 | `CONTINUUM_TOKEN` | if set, `/v1/*` requires `Authorization: Bearer` (FR-S02 local token) |
+| `CONTINUUM_COPY_ROOTS` | controller-host folders that users below system admin may copy from and browse, comma separated (default none) |
 | `CONTINUUM_ALLOWED_ORIGINS` | allowed CORS origins (default `localhost:5173`, `tauri://localhost`, `chrome-extension://*`); same origin is always allowed |
 | `CONTINUUM_WEB_DIR` | if set, the controller serves `apps/web/dist` at `/` |
 | `CONTINUUM_AGENT_ADDR` | agent mTLS endpoint (default `127.0.0.1:8443`, `off` = single machine) |
@@ -228,7 +243,7 @@ pnpm --filter @continuum/extension build              # .output/chrome-mv3 → c
 | Area | Endpoints |
 |---|---|
 | Status | `GET /healthz` · `GET /readyz` · `GET /v1/info` · `GET /v1/overview` · `GET /v1/nodes` |
-| Auth & users | `GET /v1/auth/status` (incl. `oidc`) · `POST /v1/auth/login {username,password,code}\|logout` · `GET /v1/auth/me` · `PUT /v1/auth/password` · `GET/POST /v1/users` · `PATCH/DELETE /v1/users/{id}` |
+| Auth & users | `GET /v1/auth/status` (incl. `oidc`) · `POST /v1/auth/login {username,password,code}\|logout` · `GET /v1/auth/me` · `PUT /v1/auth/password` · `GET/POST /v1/users` · `PATCH/DELETE /v1/users/{id}` (`link_sso`) |
 | MFA · SSO | `POST /v1/auth/mfa/setup\|enable\|disable {code}` · `GET /v1/auth/oidc/login?return=` → IdP → `GET /v1/auth/oidc/callback` → UI `#oidc_token=` |
 | Two-person approval | `GET /v1/approvals[?state=]` · `GET /v1/approvals/{id}` · `POST /v1/approvals/{id}/approve\|reject` — retry the action with the `X-Approval-Id` header |
 | VFS | `GET /v1/vfs` · `POST /v1/vfs/mount {volume,mountpoint,read_only}` · `POST /v1/vfs/unmount {mountpoint}` · `GET /v1/volumes/{v}/local-mount?mountpoint=` (mergerfs command, fstab, systemd) |

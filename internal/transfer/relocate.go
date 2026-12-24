@@ -156,6 +156,40 @@ func (e *Engine) planRelocate(ctx context.Context, req PlanRequest, v core.Volum
 	return pr, nil
 }
 
+// leftOnDisk says what keeps a drained disk in the volume ("" = nothing). It looks at the disk itself, not only at
+// the catalog: files nobody scanned yet would otherwise leave the volume together with the disk.
+func (e *Engine) leftOnDisk(ctx context.Context, ref string) string {
+	d, err := e.C.GetDisk(ctx, ref)
+	if err != nil {
+		return err.Error()
+	}
+	const again = " — scan the volume, then drain the disk again"
+	var known int
+	if err := e.C.DB.QueryRow(ctx, `SELECT COUNT(*) FROM objects WHERE disk_id=? AND object_type='file'`, d.ID).Scan(&known); err != nil {
+		return err.Error()
+	}
+	if known > 0 {
+		return fmt.Sprintf("%d cataloged file(s) are still on %s%s", known, d.Name, again)
+	}
+	entries, err := e.fsOf(d).Walk(ctx, d.DataRoot)
+	if err != nil {
+		return fmt.Sprintf("cannot check that %s is empty: %v", d.Name, err)
+	}
+	n, first := 0, ""
+	for _, en := range entries {
+		if ignoredFile(en.Rel) || en.Err == "" && (en.IsDir || partialRe.MatchString(en.Rel) || !storable(en.Mode)) {
+			continue
+		}
+		if n++; first == "" {
+			first = "/" + en.Rel
+		}
+	}
+	if n > 0 {
+		return fmt.Sprintf("%d unregistered or unreadable item(s) are still on %s, e.g. %s%s", n, d.Name, first, again)
+	}
+	return ""
+}
+
 // afterRelocate runs when a DRAIN job ends: DONE with nothing left → the disk leaves the volume and
 // becomes DISABLED (FR-D10 steps 8-9); otherwise (cancel/fail/pause-terminal) it returns to ONLINE.
 func (e *Engine) afterRelocate(ctx context.Context, jobID, state string) {

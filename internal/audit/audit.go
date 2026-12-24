@@ -152,7 +152,7 @@ func (l *Log) Emit(ctx context.Context, ev Event, payload any) error {
 // Events lists newest first, optionally filtered by kind prefix.
 func (l *Log) Events(ctx context.Context, kindPrefix string, limit int) ([]Event, error) {
 	rows, err := l.db.Query(ctx, `SELECT event_id, ts, kind, COALESCE(node_id,''), COALESCE(volume_id,''), COALESCE(disk_id,''), COALESCE(job_id,''), COALESCE(payload_json,'')
-		FROM events WHERE kind LIKE ? ORDER BY ts DESC LIMIT ?`, kindPrefix+"%", limit)
+		FROM events WHERE kind LIKE ? ESCAPE '\' ORDER BY ts DESC LIMIT ?`, store.EscapeLike(kindPrefix)+"%", limit)
 	if err != nil {
 		return nil, err
 	}

@@ -5,10 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
+	"continuum/internal/auth"
 	"continuum/internal/core"
+	"continuum/internal/nodefs"
 )
 
 // browseEntry is one folder in the Controller-host folder picker.
@@ -22,12 +25,23 @@ type browseEntry struct {
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) (any, error) {
 	p := r.URL.Query().Get("path")
 	home, _ := os.UserHomeDir()
+	// storage admins pick disk folders anywhere; everyone else sees what they may copy from
+	limited := !auth.Can(roleOf(r), auth.PermStorage)
+	may := func(p string) bool {
+		return !limited || slices.ContainsFunc(s.E.CopyRoots, func(root string) bool { return nodefs.Under(p, root) })
+	}
 	if p == "" {
 		p = home
+		if limited && len(s.E.CopyRoots) > 0 {
+			p = s.E.CopyRoots[0]
+		}
 	}
 	p = filepath.Clean(p)
 	if !filepath.IsAbs(p) {
 		return nil, core.Errf(core.CodeInvalid, "path must be absolute")
+	}
+	if !may(p) {
+		return nil, core.Errf(core.CodePermission, "%s is not inside a folder you may copy from — a system admin sets CONTINUUM_COPY_ROOTS on the controller", p)
 	}
 	ents, err := os.ReadDir(p)
 	if err != nil {
@@ -54,8 +68,15 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name) })
 	parent := filepath.Dir(p)
-	if parent == p {
+	if parent == p || !may(parent) {
 		parent = ""
+	}
+	if limited {
+		roots := []browseEntry{}
+		for _, c := range s.E.CopyRoots {
+			roots = append(roots, browseEntry{Name: filepath.Base(c), Path: c})
+		}
+		return map[string]any{"path": p, "parent": parent, "dirs": dirs, "files": files, "roots": roots}, nil
 	}
 	roots := []browseEntry{{Name: "Home", Path: home}}
 	switch runtime.GOOS {

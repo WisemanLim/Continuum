@@ -48,12 +48,12 @@ type progressFn func(delta, offset int64)
 // On pause the partial file is kept for resume; on any other failure it is removed and the source is untouched.
 func copyAtomic(ctx context.Context, src, final, jobID string, verify bool, bwlimit int64, mode fs.FileMode, mtime time.Time, prog progressFn) (copyResult, error) {
 	var res copyResult
-	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
+	if err := nodefs.MkdirAll(filepath.Dir(final)); err != nil {
 		return res, classify(err)
 	}
 	part := partialName(final, jobID)
 
-	in, err := os.Open(src)
+	in, err := nodefs.OpenFile(src, os.O_RDONLY, 0)
 	if err != nil {
 		return res, err
 	}
@@ -67,11 +67,11 @@ func copyAtomic(ctx context.Context, src, final, jobID string, verify bool, bwli
 	if pfi, err := os.Stat(part); err == nil && pfi.Size() <= sfi.Size() {
 		offset = pfi.Size()
 	}
-	out, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o600)
+	out, err := nodefs.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return res, classify(err)
 	}
-	cleanup := func() { out.Close(); os.Remove(part) }
+	cleanup := func() { out.Close(); nodefs.Remove(part) }
 	if offset > 0 {
 		if _, err := in.Seek(offset, io.SeekStart); err != nil {
 			cleanup()
@@ -101,7 +101,7 @@ func copyAtomic(ctx context.Context, src, final, jobID string, verify bool, bwli
 			if errors.Is(err, errPaused) {
 				return res, errPaused // keep partial (FR-T07)
 			}
-			os.Remove(part)
+			nodefs.Remove(part)
 			return res, err
 		}
 		n, rerr := in.Read(buf)
@@ -135,7 +135,7 @@ func copyAtomic(ctx context.Context, src, final, jobID string, verify bool, bwli
 		return res, classify(err)
 	}
 	if err := out.Close(); err != nil {
-		os.Remove(part)
+		nodefs.Remove(part)
 		return res, classify(err)
 	}
 
@@ -144,28 +144,27 @@ func copyAtomic(ctx context.Context, src, final, jobID string, verify bool, bwli
 		if hashing {
 			sum = hex.EncodeToString(srcHash.Sum(nil))
 		} else if sum, err = hashFile(src); err != nil {
-			os.Remove(part)
+			nodefs.Remove(part)
 			return res, err
 		}
 		got, err := hashFile(part)
 		if err != nil {
-			os.Remove(part)
+			nodefs.Remove(part)
 			return res, err
 		}
 		if got != sum {
-			os.Remove(part)
+			nodefs.Remove(part)
 			return res, fmt.Errorf("%w: source %s target %s", ErrVerify, sum[:16], got[:16])
 		}
 		res.Checksum = sum
 	}
 
 	// step 9: metadata (mode + mtime); unsupported bits are ignored by the FS
-	_ = os.Chmod(part, mode.Perm())
-	_ = os.Chtimes(part, time.Now(), mtime)
+	nodefs.SetMeta(part, mode, mtime.UnixNano())
 
 	// step 11: atomic rename, then fsync the parent directory
-	if err := os.Rename(part, final); err != nil {
-		os.Remove(part)
+	if err := nodefs.Rename(part, final); err != nil {
+		nodefs.Remove(part)
 		return res, classify(err)
 	}
 	syncDir(filepath.Dir(final))
@@ -310,18 +309,7 @@ func (m *meterReader) Read(p []byte) (int, error) {
 // ErrVerify marks a checksum mismatch (CLI exit 4).
 var ErrVerify = errors.New("checksum mismatch")
 
-func hashFile(p string) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := blake3.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
+func hashFile(p string) (string, error) { return nodefs.HashFile(p) }
 
 func syncDir(dir string) {
 	if runtime.GOOS == "windows" {

@@ -182,3 +182,18 @@ func splitSQL(s string) []string {
 
 // Now returns the canonical timestamp format (RFC3339Nano UTC).
 func Now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+// EscapeLike escapes the LIKE wildcards in s; use it with ESCAPE '\' so a path or prefix matches literally.
+func EscapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// Files returns the files of a SQLite database (none for PostgreSQL and in-memory databases).
+func (d *DB) Files(ctx context.Context) []string {
+	var seq int
+	var name, file string
+	if d.Dialect != "sqlite" || d.QueryRow(ctx, `PRAGMA database_list`).Scan(&seq, &name, &file) != nil || file == "" {
+		return nil
+	}
+	return []string{file, file + "-wal", file + "-shm", file + "-journal"}
+}

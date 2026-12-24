@@ -1,8 +1,9 @@
 // Package auth: users, sessions and the RBAC permission matrix (FR-S01, FR-S02).
 //
-// Single-user mode: while no user exists the API stays open on localhost (P1/P2 behaviour). Creating the
-// first user (always System Admin) switches the Controller to authenticated mode: every /v1 call then needs
-// a session token (or CONTINUUM_TOKEN, which acts as System Admin for automation).
+// Single-user mode: while no user exists the API is open to this machine only (P1/P2 behaviour); any other
+// caller needs CONTINUUM_TOKEN or the setup token from the controller log. Creating the first user (always
+// System Admin) switches the Controller to authenticated mode: every /v1 call then needs a session token (or
+// CONTINUUM_TOKEN, which acts as System Admin for automation).
 package auth
 
 import (
@@ -146,13 +147,16 @@ func New(c *core.Core) *Service {
 	return &Service{C: c, SessionTTL: 12 * time.Hour, Iterations: 600_000}
 }
 
-// Enabled is true once at least one user exists.
+// Enabled is true once at least one user exists, and also while the database cannot say (a failing query must
+// not reopen single-user mode).
 func (s *Service) Enabled(ctx context.Context) bool {
 	if s.enabled.Load() {
 		return true
 	}
 	var n int
-	s.C.DB.QueryRow(ctx, `SELECT COUNT(*) FROM users`).Scan(&n)
+	if err := s.C.DB.QueryRow(ctx, `SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
+		return true
+	}
 	if n > 0 {
 		s.enabled.Store(true)
 	}
@@ -208,8 +212,16 @@ func verifyHash(stored, pw string) bool {
 // dummy hash for constant-ish time on unknown users
 var dummy = "pbkdf2-sha256$600000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
-// Create adds a user. The first user must be a System Admin (bootstrap).
-func (s *Service) Create(ctx context.Context, username, password, role, by string) (User, error) {
+// mayManage: nobody hands out a role above their own, nor changes an account that ranks above them (FR-S01).
+func mayManage(byRole, role string) error {
+	if rank(byRole) < rank(role) {
+		return core.Errf(core.CodePermission, "role %s cannot manage a %s", byRole, role)
+	}
+	return nil
+}
+
+// Create adds a user. The first user must be a System Admin (bootstrap). byRole is the caller's role.
+func (s *Service) Create(ctx context.Context, username, password, role, by, byRole string) (User, error) {
 	if !nameRe.MatchString(username) {
 		return User{}, core.Errf(core.CodeInvalid, "username: 2-64 letters, digits or . _ @ -")
 	}
@@ -218,6 +230,9 @@ func (s *Service) Create(ctx context.Context, username, password, role, by strin
 	}
 	if !s.Enabled(ctx) && role != SystemAdmin {
 		return User{}, core.Errf(core.CodeInvalid, "the first user must be a %s", SystemAdmin)
+	}
+	if err := mayManage(byRole, role); err != nil {
+		return User{}, err
 	}
 	if err := checkPassword(password); err != nil {
 		return User{}, err
@@ -282,6 +297,8 @@ type Update struct {
 	Role     *string `json:"role,omitempty"`
 	Disabled *bool   `json:"disabled,omitempty"`
 	Password *string `json:"password,omitempty"`
+	// LinkSSO true lets the next SSO login with this user name take over the account; false unlinks it.
+	LinkSSO *bool `json:"link_sso,omitempty"`
 }
 
 func (s *Service) admins(ctx context.Context, except string) int {
@@ -290,10 +307,13 @@ func (s *Service) admins(ctx context.Context, except string) int {
 	return n
 }
 
-// Patch applies an Update.
-func (s *Service) Patch(ctx context.Context, ref string, up Update, by string) (User, error) {
+// Patch applies an Update on behalf of the user by with role byRole.
+func (s *Service) Patch(ctx context.Context, ref string, up Update, by, byRole string) (User, error) {
 	u, _, err := s.get(ctx, ref)
 	if err != nil {
+		return u, err
+	}
+	if err := mayManage(byRole, u.Role); err != nil {
 		return u, err
 	}
 	now := store.Now()
@@ -303,6 +323,12 @@ func (s *Service) Patch(ctx context.Context, ref string, up Update, by string) (
 		}
 		if u.Role == SystemAdmin && *up.Role != SystemAdmin && s.admins(ctx, u.ID) == 0 {
 			return u, core.Errf(core.CodeConflict, "cannot demote the last system admin")
+		}
+		if err := mayManage(byRole, *up.Role); err != nil {
+			return u, err
+		}
+		if u.Username == by && *up.Role != u.Role && byRole != SystemAdmin {
+			return u, core.Errf(core.CodePermission, "you cannot change your own role")
 		}
 		s.C.DB.Exec(ctx, `UPDATE users SET role=?, updated_at=? WHERE user_id=?`, *up.Role, now, u.ID)
 	}
@@ -326,15 +352,27 @@ func (s *Service) Patch(ctx context.Context, ref string, up Update, by string) (
 		s.C.DB.Exec(ctx, `UPDATE users SET password_hash=?, failed_logins=0, locked_until=NULL, updated_at=? WHERE user_id=?`, h, now, u.ID)
 		s.C.DB.Exec(ctx, `DELETE FROM sessions WHERE user_id=?`, u.ID) // existing sessions end
 	}
+	if up.LinkSSO != nil {
+		ident := any(nil)
+		if *up.LinkSSO {
+			ident = ""
+		} else {
+			s.C.DB.Exec(ctx, `DELETE FROM sessions WHERE user_id=?`, u.ID)
+		}
+		s.C.DB.Exec(ctx, `UPDATE users SET oidc_identity=?, updated_at=? WHERE user_id=?`, ident, now, u.ID)
+	}
 	s.C.Audit.Append(ctx, audit.Entry{Actor: by, Action: "user.update", Target: u.Username, Result: "ok"})
 	u, _, err = s.get(ctx, u.ID)
 	return u, err
 }
 
 // Delete removes a user (not the last system admin).
-func (s *Service) Delete(ctx context.Context, ref, by string) error {
+func (s *Service) Delete(ctx context.Context, ref, by, byRole string) error {
 	u, _, err := s.get(ctx, ref)
 	if err != nil {
+		return err
+	}
+	if err := mayManage(byRole, u.Role); err != nil {
 		return err
 	}
 	if u.Role == SystemAdmin && s.admins(ctx, u.ID) == 0 {
@@ -468,6 +506,6 @@ func (s *Service) ChangePassword(ctx context.Context, userID, oldPw, newPw strin
 	if !verifyHash(h, oldPw) {
 		return ErrLogin
 	}
-	_, err = s.Patch(ctx, u.ID, Update{Password: &newPw}, u.Username)
+	_, err = s.Patch(ctx, u.ID, Update{Password: &newPw}, u.Username, u.Role)
 	return err
 }

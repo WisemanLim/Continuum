@@ -424,6 +424,7 @@ function Conflicts({ v }: { v: Volume }) {
       {rep && (
         <div className="banner" role="status" data-testid="scan-report">
           {t("cf.scanReport", { mode: rep.mode, f: rep.files_seen, a: rep.added.length, r: rep.removed.length, m: rep.modified.length, c: rep.corrupt.length, p: rep.partials.length, cf: rep.conflicts_open })}
+          {rep.unreadable?.length ? t("cf.scanUnreadable", { n: rep.unreadable.map((u) => u.logical_path).join(", ") }) : ""}
           {rep.skipped_disks?.length ? t("cf.scanSkipped", { n: rep.skipped_disks.join(", ") }) : ""}
         </div>
       )}

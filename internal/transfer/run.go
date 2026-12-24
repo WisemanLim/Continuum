@@ -219,6 +219,10 @@ func (e *Engine) run(ctx context.Context, id string, rc *runCtl) {
 			final, msg = JobPausedNeedSpace, fmt.Sprintf("%d file(s) need space — attach a disk and resume", unplaced)
 		case failed > 0:
 			final, msg = JobFailed, fmt.Sprintf("%d file(s) failed", failed)
+		case j.Type == TypeDrain:
+			if left := e.leftOnDisk(bg, j.Source); left != "" {
+				final, msg = JobFailed, left
+			}
 		}
 		if moveLike(j.Type) {
 			e.pruneMovedDirs(bg, j)
@@ -457,7 +461,7 @@ func (e *Engine) execItem(ctx context.Context, j *Job, req PlanRequest, disks ma
 			if final, err = core.PhysicalPath(d.DataRoot, logical); err != nil {
 				return "", false, err
 			}
-			others = nil
+			others, orphan = nil, false // the new name is free
 			e.C.DB.Exec(bg, `UPDATE job_items SET logical_path=? WHERE job_id=? AND item_no=?`, logical, j.ID, it.No)
 		}
 	}
@@ -467,6 +471,32 @@ func (e *Engine) execItem(ctx context.Context, j *Job, req PlanRequest, disks ma
 		PhysicalRelPath: strings.TrimPrefix(logical, "/"), Size: it.Size, MtimeNs: it.meta.MtimeNs, Mode: int64(it.meta.Mode)}
 	verify := req.Verify != "none"
 
+	sameDisk := moveLike(j.Type) && it.meta.SrcDisk == d.ID
+	sfs := e.srcFS(bg, j, it)
+	var src nodefs.FileInfo // the source as it was before the copy started
+	if !sameDisk && it.meta.Link == "" {
+		if j.Type == TypeCopy {
+			if _, err := e.copySource(it.Source, req.Restricted); err != nil {
+				return "", false, err
+			}
+		}
+		if src, err = sfs.Stat(bg, it.Source); err != nil {
+			return "", false, err
+		}
+		if src.Link != "" {
+			if j.Type == TypeCopy {
+				return "", false, core.Errf(core.CodeConflict, "%s became a symbolic link after planning", it.Source)
+			}
+			it.meta.Link = src.Link // a cataloged link moves as a link; what it points to is not ours to copy
+		} else {
+			if src.Size != it.Size || src.MtimeNs != it.meta.MtimeNs { // edited since planning: an older partial is not a prefix of it
+				dfs.Remove(bg, partialName(final, j.ID))
+				dfs.Remove(bg, partialName(final, j.ID)+".w")
+			}
+			obj.Size, obj.MtimeNs = src.Size, src.MtimeNs
+		}
+	}
+
 	switch {
 	case it.meta.Link != "":
 		dfs.MkdirAll(bg, filepath.Dir(final))
@@ -474,7 +504,7 @@ func (e *Engine) execItem(ctx context.Context, j *Job, req PlanRequest, disks ma
 		if err := dfs.Symlink(bg, it.meta.Link, final); err != nil {
 			return "", false, err
 		}
-	case moveLike(j.Type) && it.meta.SrcDisk == d.ID:
+	case sameDisk:
 		// same-disk move = rename, no data rewrite (PRD §11.3)
 		if err := dfs.MkdirAll(bg, filepath.Dir(final)); err != nil {
 			return "", false, err
@@ -498,7 +528,7 @@ func (e *Engine) execItem(ctx context.Context, j *Job, req PlanRequest, disks ma
 		e.dropOthers(bg, others, d.ID, final)
 		return "renamed", false, nil
 	default:
-		res, err := e.copyFile(ctx, e.srcFS(bg, j, it), it.Source, dfs, final, j.ID, verify, req.BwLimit, os.FileMode(it.meta.Mode), time.Unix(0, it.meta.MtimeNs), prog)
+		res, err := e.copyFile(ctx, sfs, it.Source, dfs, final, j.ID, verify, req.BwLimit, os.FileMode(it.meta.Mode), time.Unix(0, src.MtimeNs), prog)
 		if err != nil {
 			return "", false, err
 		}
@@ -513,8 +543,13 @@ func (e *Engine) execItem(ctx context.Context, j *Job, req PlanRequest, disks ma
 	}
 	if moveLike(j.Type) { // cross-disk move: copy → verify → delete source (3 steps)
 		if sd, err := e.C.GetDisk(bg, it.meta.SrcDisk); err == nil {
-			sfs := e.fsOf(sd)
-			sfs.Remove(bg, it.Source)
+			if err := e.removeMoved(bg, sfs, it.Source, src); err != nil {
+				if _, serr := sfs.Stat(bg, it.Source); serr == nil && len(others) == 0 && !orphan { // the source is there: undo, so a retry starts over
+					dfs.Remove(bg, final)
+					e.C.DB.Exec(bg, `DELETE FROM objects WHERE volume_id=? AND logical_path=? AND disk_id=? AND object_type='file'`, j.VolumeID, logical, d.ID)
+				}
+				return "", false, err
+			}
 			nodefs.RemoveEmptyParents(bg, sfs, filepath.Dir(it.Source), sd.DataRoot)
 		}
 		e.C.DeleteObject(bg, it.meta.ObjID)
@@ -523,6 +558,26 @@ func (e *Engine) execItem(ctx context.Context, j *Job, req PlanRequest, disks ma
 	e.C.Audit.Append(bg, audit.Entry{Action: strings.ToLower(j.Type), Target: logical, VolumeID: j.VolumeID, Source: it.Source, Destination: final,
 		Checksum: obj.Checksum, Result: "ok"}) // step 14
 	return obj.Checksum, false, nil
+}
+
+// removeMoved deletes the source of a finished cross-disk move, unless it was edited after the copy began.
+//
+// shortcut: a write through a handle opened before the last check is not seen; closing that gap needs file locks.
+func (e *Engine) removeMoved(ctx context.Context, sfs nodefs.FS, p string, before nodefs.FileInfo) error {
+	now, err := sfs.Stat(ctx, p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if now.Size != before.Size || now.MtimeNs != before.MtimeNs || now.Link != before.Link {
+		return fmt.Errorf("%s was edited while it was being moved", p)
+	}
+	if err := sfs.Remove(ctx, p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("copied, but the original could not be removed: %w", err)
+	}
+	return nil
 }
 
 // dropOthers removes replaced copies (on_conflict=replace) except the new file.

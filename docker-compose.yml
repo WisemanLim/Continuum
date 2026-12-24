@@ -17,7 +17,7 @@ services:
   controller:
     profiles: ["app"]
     build: { context: ., dockerfile: Dockerfile, target: controller }
-    env_file: [".env.${ENV:-dev}"]
+    env_file: [".env.${ENV:-dev}"]                      # first admin: CONTINUUM_TOKEN, or the setup token in `logs controller`
     environment:
       CONTINUUM_AGENT_ADDR: ":8443"                     # mTLS agent endpoint (FR-S03)
       CONTINUUM_AGENT_URL: "${CONTINUUM_AGENT_URL:-https://controller:8443}"

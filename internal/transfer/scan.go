@@ -8,7 +8,38 @@ import (
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
+
+	"continuum/internal/core"
+	"continuum/internal/nodefs"
 )
+
+// copySource checks a COPY source on the Controller host and returns it with the links in its folder resolved.
+// The Controller can read files its callers cannot, so what may be copied is decided here, not by the OS.
+func (e *Engine) copySource(src string, restricted bool) (string, error) {
+	abs, err := filepath.Abs(src)
+	if err != nil {
+		return "", core.Errf(core.CodeInvalid, "source: %v", err)
+	}
+	dir, err := nodefs.Resolve(filepath.Dir(abs))
+	if err != nil {
+		return "", core.Errf(core.CodeInvalid, "source: %v", err)
+	}
+	abs = filepath.Join(dir, filepath.Base(abs))
+	for _, p := range e.Private {
+		if nodefs.Under(abs, p) {
+			return "", core.Errf(core.CodePermission, "%s holds the controller's own data and cannot be copied", src)
+		}
+	}
+	if !restricted {
+		return abs, nil
+	}
+	for _, r := range e.CopyRoots {
+		if nodefs.Under(abs, r) {
+			return abs, nil
+		}
+	}
+	return "", core.Errf(core.CodePermission, "%s is not inside a folder you may copy from — a system admin sets CONTINUUM_COPY_ROOTS on the controller", src)
+}
 
 // srcItem is one scanned source file.
 type srcItem struct {
@@ -21,8 +52,8 @@ type srcItem struct {
 }
 
 // scan walks a local source (file or directory) and returns files and the directory count.
-// Special files (devices, sockets, pipes) are skipped (FR-T05). Symlinks are kept as links.
-func scan(src string, include, exclude []string) (items []srcItem, dirs int, base string, err error) {
+// Special files (devices, sockets, pipes) are skipped (FR-T05), and so are the private paths. Symlinks are kept as links.
+func scan(src string, include, exclude []string, private ...string) (items []srcItem, dirs int, base string, err error) {
 	abs, err := filepath.Abs(src)
 	if err != nil {
 		return nil, 0, "", err
@@ -39,6 +70,12 @@ func scan(src string, include, exclude []string) (items []srcItem, dirs int, bas
 		}
 		return items, 0, base, nil
 	}
+	var hidden []fs.FileInfo
+	for _, p := range private {
+		if pfi, err := os.Stat(p); err == nil {
+			hidden = append(hidden, pfi)
+		}
+	}
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
@@ -48,16 +85,24 @@ func scan(src string, include, exclude []string) (items []srcItem, dirs int, bas
 		}
 		rel, _ := filepath.Rel(abs, p)
 		rel = norm.NFC.String(filepath.ToSlash(rel))
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		for _, h := range hidden {
+			if os.SameFile(h, info) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+		}
 		if d.IsDir() {
 			if !match(rel+"/", nil, exclude) {
 				return filepath.SkipDir
 			}
 			dirs++
 			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
 		}
 		if it, ok := toItem(p, rel, info); ok && match(rel, include, exclude) {
 			items = append(items, it)

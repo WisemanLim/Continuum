@@ -1,4 +1,5 @@
-// CTM-COM-040 Login (FR-S02) — shown when the Controller has users and the session is missing/expired.
+// CTM-COM-040 Login (FR-S02) — shown when the Controller has users and the session is missing/expired, and to
+// create the first administrator from another machine (setup token).
 import { useState } from "react";
 import { ApiError, api, setToken, ssoURL } from "./api";
 import { useLoad } from "./ui";
@@ -12,12 +13,19 @@ export function Login({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
   const [needCode, setNeedCode] = useState(false);
+  const [setupTok, setSetupTok] = useState("");
   const status = useLoad(() => api.authStatus(), []);
+  const setup = !!status.data?.setup_required;
+  const title = t(setup ? "auth.setupTitle" : "auth.title");
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErr("");
     try {
+      if (setup) {
+        setToken(setupTok.trim());
+        await api.createUser(user, pw, "system-admin").finally(() => setToken(""));
+      }
       const s = await api.login(user, pw, code);
       setToken(s.token);
       onDone();
@@ -31,21 +39,27 @@ export function Login({ onDone }: { onDone: () => void }) {
   };
   return (
     <div className="login">
-      <form className="card stack" onSubmit={submit} aria-label={t("auth.title")}>
+      <form className="card stack" onSubmit={submit} aria-label={title}>
         <div className="row">
           <span className="brand-mark" aria-hidden="true">
             ∞
           </span>
           <h1 className="spacer">Continuum</h1>
         </div>
-        <div className="sub">{t("auth.subtitle")}</div>
+        <div className="sub">{t(setup ? "auth.setupHelp" : "auth.subtitle")}</div>
+        {setup && (
+          <label className="field">
+            {t("auth.setupToken")}
+            <input className="input mono" type="password" autoComplete="off" value={setupTok} onChange={(e) => setSetupTok(e.target.value)} />
+          </label>
+        )}
         <label className="field">
           {t("auth.username")}
           <input className="input" autoComplete="username" value={user} onChange={(e) => setUser(e.target.value)} autoFocus />
         </label>
         <label className="field">
-          {t("auth.password")}
-          <input className="input" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          {t(setup ? "usr.pwHint" : "auth.password")}
+          <input className="input" type="password" autoComplete={setup ? "new-password" : "current-password"} value={pw} onChange={(e) => setPw(e.target.value)} />
         </label>
         {needCode && (
           <label className="field">
@@ -59,8 +73,8 @@ export function Login({ onDone }: { onDone: () => void }) {
             {err}
           </div>
         )}
-        <button className="btn primary" disabled={busy || !user || !pw || (needCode && code.length !== 6)}>
-          {t("auth.login")}
+        <button className="btn primary" disabled={busy || !user || !pw || (setup && (!setupTok || pw.length < 10)) || (needCode && code.length !== 6)}>
+          {setup ? title : t("auth.login")}
         </button>
         {status.data?.oidc && (
           <a className="btn" href={ssoURL()}>

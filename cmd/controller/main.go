@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log"
 	"net"
@@ -17,6 +18,7 @@ import (
 
 	"continuum/internal/access"
 	"continuum/internal/api"
+	"continuum/internal/auth"
 	"continuum/internal/core"
 	"continuum/internal/hub"
 	"continuum/internal/pki"
@@ -56,6 +58,19 @@ func main() {
 	c.Secrets = secrets.Open("continuum-"+c.ControllerID, secDir)
 	log.Printf("secrets: %s", c.Secrets.Name())
 	eng := transfer.New(c)
+	// COPY never reads the controller's own files, and callers without system permission only read these folders
+	base, _ := os.UserConfigDir()
+	eng.Private = append(db.Files(ctx), filepath.Join(base, "Continuum"), secDir)
+	for _, k := range []string{"CONTINUUM_ACCESS_DIR", "CONTINUUM_PKI_DIR", "CONTINUUM_AGENT_DIR", "CONTINUUM_SESSION_FILE"} {
+		if p := os.Getenv(k); p != "" {
+			eng.Private = append(eng.Private, p)
+		}
+	}
+	for _, p := range strings.Split(os.Getenv("CONTINUUM_COPY_ROOTS"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			eng.CopyRoots = append(eng.CopyRoots, p)
+		}
+	}
 	eng.NoDirect = os.Getenv("CONTINUUM_DIRECT") == "off" // D36: agents copy node ↔ node without the controller
 	if err := eng.Recover(ctx); err != nil {
 		log.Printf("recover: %v", err)
@@ -69,6 +84,12 @@ func main() {
 	}
 	srv := &api.Server{C: c, E: eng, Env: env, Token: os.Getenv("CONTINUUM_TOKEN"), Origins: origins, WebDir: os.Getenv("CONTINUUM_WEB_DIR"),
 		A: access.New(c, accessDir)}
+	if srv.Token == "" && !loopback(addr) {
+		if a := auth.New(c); !a.Enabled(ctx) {
+			srv.SetupToken = rand.Text()
+			log.Printf("no user exists yet: to set up from another machine use this one-time setup token: %s", srv.SetupToken)
+		}
+	}
 	if h, err := startAgentListener(ctx, c, eng); err != nil {
 		log.Fatalf("agent listener: %v", err)
 	} else {
@@ -165,6 +186,11 @@ func exitWithParent(stop context.CancelFunc) {
 			return
 		}
 	}
+}
+
+func loopback(addr string) bool {
+	host, _, _ := net.SplitHostPort(addr)
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
 func getenv(k, def string) string {

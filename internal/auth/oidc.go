@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -176,14 +177,22 @@ func (o *OIDC) Callback(ctx context.Context, state, code string) (*Session, stri
 		o.S.C.Audit.Append(ctx, audit.Entry{Actor: "sso", Action: "auth.login", Result: "failed: " + err.Error()})
 		return nil, "", core.Errf(core.CodePermission, "ID token rejected: %v", err)
 	}
+	iss, _ := claims["iss"].(string)
+	sub, _ := claims["sub"].(string)
+	if sub == "" {
+		return nil, "", core.Errf(core.CodePermission, "ID token has no subject")
+	}
+	if v, ok := claims["email_verified"]; ok && v != true && v != "true" {
+		delete(claims, "email") // anyone can claim it
+	}
 	name, _ := claims[c.claim].(string)
 	if name == "" {
 		name, _ = claims["email"].(string)
 	}
 	if name == "" {
-		name, _ = claims["sub"].(string)
+		name = sub
 	}
-	u, err := o.provision(ctx, name, c.role)
+	u, err := o.provision(ctx, iss+" "+sub, name, c.role)
 	if err != nil {
 		return nil, "", err
 	}
@@ -191,13 +200,35 @@ func (o *OIDC) Callback(ctx context.Context, state, code string) (*Session, stri
 	return sess, st.ret, err
 }
 
-// provision maps an SSO identity to a user: existing users keep their role, new ones get the default role.
-func (o *OIDC) provision(ctx context.Context, name, role string) (User, error) {
-	u, _, err := o.S.get(ctx, name)
+// provision maps an SSO identity (issuer + subject) to a user: existing users keep their role, new ones get the
+// default role. An account that merely has the same name is used only after an administrator allowed the link.
+func (o *OIDC) provision(ctx context.Context, identity, name, role string) (User, error) {
+	ref := name
+	err := o.S.C.DB.QueryRow(ctx, `SELECT user_id FROM users WHERE oidc_identity=?`, identity).Scan(&ref)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return User{}, err
+	}
+	known := err == nil
+	u, _, err := o.S.get(ctx, ref)
+	if err != nil && core.CodeOf(err) != core.CodeNotFound {
+		return u, err
+	}
 	if err == nil {
 		if u.Disabled {
-			return u, core.Errf(core.CodePermission, "user %s is disabled", name)
+			return u, core.Errf(core.CodePermission, "user %s is disabled", u.Username)
 		}
+		if known {
+			return u, nil
+		}
+		res, err := o.S.C.DB.Exec(ctx, `UPDATE users SET oidc_identity=?, updated_at=? WHERE user_id=? AND username=? AND oidc_identity=''`, identity, store.Now(), u.ID, name)
+		if err != nil {
+			return u, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			o.S.C.Audit.Append(ctx, audit.Entry{Actor: "sso", Action: "auth.login", Target: name, Result: "refused: account not linked to this SSO identity"})
+			return u, core.Errf(core.CodePermission, "an account named %q exists but is not linked to this SSO identity — an administrator can allow it with `continuum user link-sso %s`", name, name)
+		}
+		o.S.C.Audit.Append(ctx, audit.Entry{Actor: "sso", Action: "user.link", Target: name, Result: identity})
 		return u, nil
 	}
 	if !validRole(role) || role == SystemAdmin && o.S.Enabled(ctx) {
@@ -207,8 +238,8 @@ func (o *OIDC) provision(ctx context.Context, name, role string) (User, error) {
 		return u, core.Errf(core.CodePermission, "create a local system admin before enabling SSO")
 	}
 	u = User{ID: store.NewID("usr"), Username: name, Role: role, CreatedAt: store.Now()}
-	if _, err := o.S.C.DB.Exec(ctx, `INSERT INTO users (user_id, username, password_hash, role, auth_source, created_at, updated_at) VALUES (?,?,?,?,'oidc',?,?)`,
-		u.ID, name, "!oidc", role, u.CreatedAt, u.CreatedAt); err != nil {
+	if _, err := o.S.C.DB.Exec(ctx, `INSERT INTO users (user_id, username, password_hash, role, auth_source, oidc_identity, created_at, updated_at) VALUES (?,?,?,?,'oidc',?,?,?)`,
+		u.ID, name, "!oidc", role, identity, u.CreatedAt, u.CreatedAt); err != nil {
 		return u, err
 	}
 	o.S.C.Audit.Append(ctx, audit.Entry{Actor: "sso", Action: "user.create", Target: name, Result: role + " (first SSO login)"})

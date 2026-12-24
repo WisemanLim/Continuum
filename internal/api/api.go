@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -37,17 +38,19 @@ import (
 
 // Server holds dependencies.
 type Server struct {
-	C       *core.Core
-	E       *transfer.Engine
-	Env     string
-	Token   string   // optional bearer token (FR-S02 local token)
-	Origins []string // allowed CORS origins (exact, or prefix ending with '*')
-	WebDir  string   // optional static web UI (apps/web/dist)
-	A       *access.Manager
-	N       *ops.Notifier
-	H       *hub.Hub // nil when the agent listener is disabled (single-machine mode)
-	Auth    *auth.Service
-	OIDC    *auth.OIDC // SSO (FR-S02); configured through oidc.* settings
+	C     *core.Core
+	E     *transfer.Engine
+	Env   string
+	Token string // optional bearer token (FR-S02 local token)
+	// SetupToken lets another machine create the first user (generated at startup, dead once a user exists).
+	SetupToken string
+	Origins    []string // allowed CORS origins (exact, or prefix ending with '*')
+	WebDir     string   // optional static web UI (apps/web/dist)
+	A          *access.Manager
+	N          *ops.Notifier
+	H          *hub.Hub // nil when the agent listener is disabled (single-machine mode)
+	Auth       *auth.Service
+	OIDC       *auth.OIDC // SSO (FR-S02); configured through oidc.* settings
 
 	vfsMu  sync.Mutex
 	mounts map[string]*mount // mountpoint → native VFS (FR-A06)
@@ -116,7 +119,8 @@ func (s *Server) Handler() http.Handler {
 	// disks (FR-D)
 	// authentication & users (FR-S01, S02)
 	m.HandleFunc("GET /v1/auth/status", h(func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return map[string]any{"enabled": s.Auth.Enabled(r.Context()), "roles": auth.Roles, "matrix": auth.Matrix, "oidc": s.OIDC.Enabled(r.Context()), "ldap": s.Auth.LDAPEnabled(r.Context())}, nil
+		on := s.Auth.Enabled(r.Context())
+		return map[string]any{"enabled": on, "setup_required": !on && !s.singleUser(r), "roles": auth.Roles, "matrix": auth.Matrix, "oidc": s.OIDC.Enabled(r.Context()), "ldap": s.Auth.LDAPEnabled(r.Context())}, nil
 	}))
 	m.HandleFunc("POST /v1/auth/login", h(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Username, Password, Code, Client string }
@@ -226,14 +230,14 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.Auth.Create(r.Context(), in.Username, in.Password, in.Role, actor(r))
+		return s.Auth.Create(r.Context(), in.Username, in.Password, in.Role, actor(r), roleOf(r))
 	}))
 	m.HandleFunc("PATCH /v1/users/{id}", h(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in auth.Update
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.Auth.Patch(r.Context(), r.PathValue("id"), in, actor(r))
+		return s.Auth.Patch(r.Context(), r.PathValue("id"), in, actor(r), roleOf(r))
 	}))
 	m.HandleFunc("DELETE /v1/users/{id}", h(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		if u, err := s.Auth.Lookup(r.Context(), r.PathValue("id")); err == nil {
@@ -241,7 +245,7 @@ func (s *Server) Handler() http.Handler {
 				return nil, err
 			}
 		}
-		return ok200(map[string]bool{"deleted": true}, s.Auth.Delete(r.Context(), r.PathValue("id"), actor(r)))
+		return ok200(map[string]bool{"deleted": true}, s.Auth.Delete(r.Context(), r.PathValue("id"), actor(r), roleOf(r)))
 	}))
 
 	// operations (FR-O01, O04, D26, G16)
@@ -760,23 +764,56 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	})
 }
 
-// authorize authenticates the caller and checks the RBAC matrix (FR-S01, S02).
-// Without users: the optional CONTINUUM_TOKEN is the only gate (single-user mode).
-func (s *Server) authorize(r *http.Request) (*http.Request, error) {
-	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if tok == "" {
-		tok = r.URL.Query().Get("token") // EventSource / download links cannot send headers
+func bearer(r *http.Request) string {
+	if tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "); tok != "" {
+		return tok
 	}
+	return r.URL.Query().Get("token") // EventSource / download links cannot send headers
+}
+
+// singleUser reports whether r may act as System Admin while no user exists: with CONTINUUM_TOKEN when it is
+// set, else with the setup token or from this machine.
+func (s *Server) singleUser(r *http.Request) bool {
+	tok := bearer(r)
+	if s.Token != "" {
+		return tok == s.Token
+	}
+	return s.SetupToken != "" && tok == s.SetupToken || fromThisMachine(r)
+}
+
+// fromThisMachine: a loopback peer that also addressed the API by a loopback name. The Host check stops web pages
+// whose domain was re-pointed at 127.0.0.1, the header check stops requests relayed by a reverse proxy.
+func fromThisMachine(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Via"} {
+		if r.Header.Get(h) != "" {
+			return false
+		}
+	}
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	host := (&url.URL{Host: r.Host}).Hostname()
+	return err == nil && net.ParseIP(peer).IsLoopback() && (strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback())
+}
+
+// authorize authenticates the caller and checks the RBAC matrix (FR-S01, S02).
+func (s *Server) authorize(r *http.Request) (*http.Request, error) {
+	tok := bearer(r)
 	path := r.URL.Path
 	with := func(user, role string) *http.Request {
 		ctx := audit.WithActor(context.WithValue(r.Context(), actorKey{}, user), user)
 		return r.WithContext(context.WithValue(ctx, roleKey{}, role))
 	}
 	if !s.Auth.Enabled(r.Context()) {
-		if s.Token != "" && tok != s.Token && path != "/v1/auth/status" {
+		switch {
+		case s.singleUser(r):
+			return with("local", auth.SystemAdmin), nil
+		case path == "/v1/auth/status":
+			return r, nil
+		case s.Token != "":
 			return nil, core.Errf(core.CodePermission, "missing or invalid token")
 		}
-		return with("local", auth.SystemAdmin), nil
+		err := core.Errf(core.CodeUnauthenticated, "no administrator exists yet — create one on the controller's own machine (http://localhost), or use the setup token from its log")
+		err.Info = map[string]any{"setup_required": true}
+		return nil, err
 	}
 	if path == "/v1/auth/status" || (path == "/v1/auth/login" && r.Method == http.MethodPost) || strings.HasPrefix(path, "/v1/auth/oidc/") {
 		return r, nil
@@ -1188,6 +1225,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
+	in.Restricted = !auth.Can(roleOf(r), auth.PermSystem)
 	return ok200(s.E.Plan(r.Context(), in))
 }
 
@@ -1223,6 +1261,7 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err := needStorage(r, in.Type); err != nil {
 		return nil, err
 	}
+	in.Restricted = !auth.Can(roleOf(r), auth.PermSystem)
 	if in.Type == transfer.TypeDrain {
 		if d, err := s.C.GetDisk(r.Context(), in.Source); err == nil {
 			if err := s.gate(r, "disk.drain", d.ID); err != nil {

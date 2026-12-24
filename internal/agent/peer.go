@@ -86,7 +86,11 @@ func (a *Agent) servePeerFile(w http.ResponseWriter, r *http.Request, ca *x509.C
 		return
 	}
 	off, _ := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
-	f, err := os.Open(p)
+	if err := a.allowed(p); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	f, err := nodefs.OpenFile(p, os.O_RDONLY, 0)
 	if err != nil {
 		code := http.StatusInternalServerError
 		if errors.Is(err, fs.ErrNotExist) {
@@ -157,7 +161,7 @@ func (a *Agent) pull(ctx context.Context, r agentproto.PullArgs) (agentproto.Pul
 	mu, _ := partialLocks.LoadOrStore(r.Partial, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
-	if err := os.MkdirAll(filepath.Dir(r.Partial), 0o755); err != nil {
+	if err := nodefs.MkdirAll(filepath.Dir(r.Partial)); err != nil {
 		return res, err
 	}
 	var off int64
@@ -167,7 +171,7 @@ func (a *Agent) pull(ctx context.Context, r agentproto.PullArgs) (agentproto.Pul
 			off = 0
 		}
 	}
-	out, err := os.OpenFile(r.Partial, os.O_CREATE|os.O_WRONLY, 0o600)
+	out, err := nodefs.OpenFile(r.Partial, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return res, nodefs.Classify(err)
 	}
@@ -183,7 +187,7 @@ func (a *Agent) pull(ctx context.Context, r agentproto.PullArgs) (agentproto.Pul
 	var body io.Reader
 	var srcSum func() string
 	if r.Peer == "" { // same node: plain local copy (rule ①)
-		f, err := os.Open(r.Source)
+		f, err := nodefs.OpenFile(r.Source, os.O_RDONLY, 0)
 		if err != nil {
 			out.Close()
 			return res, err
@@ -254,16 +258,12 @@ func (a *Agent) pull(ctx context.Context, r agentproto.PullArgs) (agentproto.Pul
 			return res, err
 		}
 		if res.SourceSum == "" || res.Checksum != res.SourceSum {
-			os.Remove(r.Partial)
+			nodefs.Remove(r.Partial)
 			return res, fmt.Errorf("verify failed: source %.16s target %.16s", res.SourceSum, res.Checksum)
 		}
 	}
-	os.Chmod(r.Partial, fsMode(r.Mode))
-	if r.MtimeNs != 0 {
-		t := time.Unix(0, r.MtimeNs)
-		os.Chtimes(r.Partial, t, t)
-	}
-	if err := os.Rename(r.Partial, r.Final); err != nil {
+	nodefs.SetMeta(r.Partial, fsMode(r.Mode), r.MtimeNs)
+	if err := nodefs.Rename(r.Partial, r.Final); err != nil {
 		return res, err
 	}
 	return res, nil

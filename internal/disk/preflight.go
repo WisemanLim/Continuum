@@ -109,6 +109,10 @@ func Preflight(in PreflightInput) Report {
 		r.OK = false
 		return r
 	}
+	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		add(1, "access", "fail", "data root is a symbolic link: "+root) // it would place disk data outside the chosen folder
+		return r
+	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		add(1, "access", "fail", "cannot create data root: "+err.Error())
 		return r

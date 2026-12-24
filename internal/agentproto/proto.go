@@ -176,6 +176,7 @@ type FileInfo struct {
 type WalkEntry struct {
 	Rel string `json:"rel"`
 	FileInfo
+	Err string `json:"err,omitempty"` // Rel (and everything below it) could not be read
 }
 
 type HashResult struct {

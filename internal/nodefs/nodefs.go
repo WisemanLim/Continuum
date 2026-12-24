@@ -36,6 +36,7 @@ type FS interface {
 	Local() bool
 	Stat(ctx context.Context, p string) (FileInfo, error) // lstat semantics
 	ReadDir(ctx context.Context, p string) ([]FileInfo, error)
+	// Walk lists everything below root; what cannot be read is reported as an entry with Err set, never left out.
 	Walk(ctx context.Context, root string) ([]WalkEntry, error)
 	MkdirAll(ctx context.Context, p string) error
 	Remove(ctx context.Context, p string) error
@@ -144,8 +145,18 @@ func (Local) Walk(ctx context.Context, root string) ([]WalkEntry, error) {
 	root = filepath.Clean(root)
 	out := []WalkEntry{}
 	err := filepath.WalkDir(root, func(p string, de fs.DirEntry, werr error) error {
+		rel, _ := filepath.Rel(root, p)
+		unreadable := func(err error) error {
+			if p == root {
+				return err
+			}
+			if !errors.Is(err, fs.ErrNotExist) { // gone since the listing: not an error
+				out = append(out, WalkEntry{Rel: filepath.ToSlash(rel), FileInfo: FileInfo{Name: filepath.Base(p)}, Err: err.Error()})
+			}
+			return nil
+		}
 		if werr != nil {
-			return nil // unreadable subtree: skip
+			return unreadable(werr)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -155,26 +166,25 @@ func (Local) Walk(ctx context.Context, root string) ([]WalkEntry, error) {
 		}
 		fi, err := de.Info()
 		if err != nil {
-			return nil
+			return unreadable(err)
 		}
-		rel, _ := filepath.Rel(root, p)
 		out = append(out, WalkEntry{Rel: filepath.ToSlash(rel), FileInfo: info(de.Name(), fi, p)})
 		return nil
 	})
 	return out, err
 }
 
-func (Local) MkdirAll(_ context.Context, p string) error { return Classify(os.MkdirAll(p, 0o755)) }
-func (Local) Remove(_ context.Context, p string) error   { return os.Remove(p) }
+func (Local) MkdirAll(_ context.Context, p string) error { return Classify(MkdirAll(p)) }
+func (Local) Remove(_ context.Context, p string) error   { return Remove(p) }
 func (Local) RemoveAll(_ context.Context, p string) error {
-	return os.RemoveAll(p)
+	return within(p, func(o ops, n string) error { return o.RemoveAll(n) })
 }
-func (Local) Rename(_ context.Context, from, to string) error { return Classify(os.Rename(from, to)) }
+func (Local) Rename(_ context.Context, from, to string) error { return Classify(Rename(from, to)) }
 func (Local) Symlink(_ context.Context, target, link string) error {
-	return os.Symlink(target, link)
+	return within(link, func(o ops, n string) error { return o.Symlink(target, n) })
 }
 func (Local) Chtimes(_ context.Context, p string, mtimeNs int64) error {
-	return os.Chtimes(p, time.Now(), time.Unix(0, mtimeNs))
+	return within(p, func(o ops, n string) error { return o.Chtimes(n, time.Now(), time.Unix(0, mtimeNs)) })
 }
 func (Local) Hash(_ context.Context, p string) (string, error) { return HashFile(p) }
 
@@ -182,7 +192,7 @@ func (Local) Hash(_ context.Context, p string) (string, error) { return HashFile
 const PartialChunk = 64 << 10
 
 func (Local) PartialHash(_ context.Context, p string) (string, error) {
-	f, err := os.Open(p)
+	f, err := OpenFile(p, os.O_RDONLY, 0)
 	if err != nil {
 		return "", err
 	}
@@ -208,41 +218,50 @@ func (Local) PartialHash(_ context.Context, p string) (string, error) {
 }
 
 func (Local) StatFS(_ context.Context, p string) (disk.Capacity, error) { return disk.Stat(p) }
-func (Local) ReadFile(_ context.Context, p string) ([]byte, error)      { return os.ReadFile(p) }
+func (Local) ReadFile(_ context.Context, p string) ([]byte, error) {
+	f, err := OpenFile(p, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
 
 func (Local) WriteFile(_ context.Context, p string, data []byte, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := MkdirAll(filepath.Dir(p)); err != nil {
 		return Classify(err)
 	}
 	tmp := p + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+	f, err := OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {
 		return Classify(err)
 	}
 	if _, err := f.Write(data); err != nil {
 		f.Close()
-		os.Remove(tmp)
+		Remove(tmp)
 		return Classify(err)
 	}
 	f.Sync()
 	f.Close()
-	if err := os.Rename(tmp, p); err != nil {
-		os.Remove(tmp)
+	if err := Rename(tmp, p); err != nil {
+		Remove(tmp)
 		return Classify(err)
 	}
 	SyncDir(filepath.Dir(p))
 	return nil
 }
 
-func (Local) Open(_ context.Context, p string) (io.ReadCloser, error) { return os.Open(p) }
+func (Local) Open(_ context.Context, p string) (io.ReadCloser, error) {
+	return OpenFile(p, os.O_RDONLY, 0)
+}
 
 // Put: steps 4–11 of the atomic copy for a streamed source (PRD §11.2). The partial is removed on failure.
 func (Local) Put(ctx context.Context, a PutArgs, r io.Reader) (PutResult, error) {
 	var res PutResult
-	if err := os.MkdirAll(filepath.Dir(a.Final), 0o755); err != nil {
+	if err := MkdirAll(filepath.Dir(a.Final)); err != nil {
 		return res, Classify(err)
 	}
-	out, err := os.OpenFile(a.Partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	out, err := OpenFile(a.Partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return res, Classify(err)
 	}
@@ -255,31 +274,28 @@ func (Local) Put(ctx context.Context, a PutArgs, r io.Reader) (PutResult, error)
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(a.Partial)
+		Remove(a.Partial)
 		return res, Classify(err)
 	}
 	if a.Size >= 0 && n != a.Size {
-		os.Remove(a.Partial)
+		Remove(a.Partial)
 		return res, fmt.Errorf("short transfer: %d of %d bytes", n, a.Size)
 	}
 	res.Bytes = n
 	res.Checksum = hex.EncodeToString(h.Sum(nil))
 	if a.Verify { // re-read what is on the disk, not what we meant to write
 		if res.Checksum, err = HashFile(a.Partial); err != nil {
-			os.Remove(a.Partial)
+			Remove(a.Partial)
 			return res, err
 		}
 	}
-	_ = os.Chmod(a.Partial, fs.FileMode(a.Mode).Perm())
-	if a.MtimeNs != 0 {
-		_ = os.Chtimes(a.Partial, time.Now(), time.Unix(0, a.MtimeNs))
-	}
+	SetMeta(a.Partial, fs.FileMode(a.Mode), a.MtimeNs)
 	if err := ctx.Err(); err != nil {
-		os.Remove(a.Partial)
+		Remove(a.Partial)
 		return res, err
 	}
-	if err := os.Rename(a.Partial, a.Final); err != nil {
-		os.Remove(a.Partial)
+	if err := Rename(a.Partial, a.Final); err != nil {
+		Remove(a.Partial)
 		return res, Classify(err)
 	}
 	SyncDir(filepath.Dir(a.Final))
@@ -288,7 +304,7 @@ func (Local) Put(ctx context.Context, a PutArgs, r io.Reader) (PutResult, error)
 
 // HashFile is the BLAKE3 of a local file.
 func HashFile(p string) (string, error) {
-	f, err := os.Open(p)
+	f, err := OpenFile(p, os.O_RDONLY, 0)
 	if err != nil {
 		return "", err
 	}

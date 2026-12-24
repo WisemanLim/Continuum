@@ -161,8 +161,9 @@ func (c *Core) Walk(ctx context.Context, volumeID, logical string) ([]Object, er
 		return nil, err
 	}
 	prefix := strings.TrimSuffix(lp, "/") + "/"
-	rows, err := c.DB.Query(ctx, `SELECT `+objCols+objFrom+`WHERE o.volume_id = ? AND (o.logical_path = ? OR o.logical_path LIKE ?) ORDER BY o.logical_path`,
-		volumeID, lp, escapeLike(prefix)+"%")
+	// SQLite's LIKE also folds ASCII case, so the exact prefix is checked again below
+	rows, err := c.DB.Query(ctx, `SELECT `+objCols+objFrom+`WHERE o.volume_id = ? AND (o.logical_path = ? OR o.logical_path LIKE ? ESCAPE '\') ORDER BY o.logical_path`,
+		volumeID, lp, store.EscapeLike(prefix)+"%")
 	if err != nil {
 		return nil, err
 	}
@@ -173,14 +174,11 @@ func (c *Core) Walk(ctx context.Context, volumeID, logical string) ([]Object, er
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, o)
+		if o.LogicalPath == lp || strings.HasPrefix(o.LogicalPath, prefix) {
+			out = append(out, o)
+		}
 	}
 	return out, rows.Err()
-}
-
-func escapeLike(s string) string {
-	// `%` and `_` are rare in paths; the exact-prefix check below keeps results correct.
-	return s
 }
 
 // UpsertFile records a committed file on a disk (step 12 of the atomic copy).

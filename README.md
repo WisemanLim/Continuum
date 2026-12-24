@@ -137,6 +137,7 @@ bin/continuum access enable                            # smb://127.0.0.1:4445/re
 ```bash
 bin/continuum node token --label nas-1                 # 1회용 토큰 + 실행할 명령 출력
 # 새 노드에서:
+# --root 를 주면 Agent 는 그 폴더 안에서만 동작합니다(여러 번 지정 가능, 링크는 실제 경로로 판단) — 노드가 제공하는 디스크를 모두 적으세요
 continuum-agent run --controller https://controller:8443 --token CTM1.… --root /srv/disk1   # 첫 기동만 등록
 continuum-agent service install --root /srv/disk1      # launchd / systemd / Windows 서비스
 bin/continuum disk attach /srv/disk1 --node <node_id> --volume research-pool
@@ -148,6 +149,19 @@ bin/continuum disk attach /srv/disk1 --node <node_id> --volume research-pool
 bin/continuum user add admin --role system-admin && bin/continuum login admin
 bin/continuum user add ops --role operator
 ```
+
+첫 관리자: 사용자가 없는 동안 API 는 Controller 가 도는 그 머신(`http://localhost:8080`, 로그인 없음)에서만 쓸 수 있습니다. 다른 머신, 리버스 프록시, compose(요청이 Docker 네트워크에서 들어옴)에서는 `CONTINUUM_TOKEN` 을, 설정하지 않았다면 Controller 가 시작할 때 로그에 남기는 1회용 설정 토큰을 씁니다. 설정 토큰은 첫 사용자가 생기면 무효가 됩니다. 웹 UI 는 토큰을 물어보고, CLI 는 `--token` 으로 받습니다:
+
+```bash
+docker compose logs controller | grep "setup token"
+bin/continuum --token <설정 토큰> user add admin --role system-admin
+```
+
+같은 머신의 프록시가 `X-Forwarded-For` 를 보내지 않으면 로컬 요청으로 보입니다. 프록시를 앞에 두기 전에 첫 사용자를 만들거나 `CONTINUUM_TOKEN` 을 설정하세요.
+
+- Controller 호스트에서 복사: 아무 폴더나 고를 수 있는 것은 system-admin 뿐입니다. 다른 역할에는 허용할 폴더를 `CONTINUUM_COPY_ROOTS` 에 적습니다. 비어 있으면 그 역할의 복사는 거부됩니다. Controller 의 키·비밀·데이터베이스는 누구도 복사할 수 없습니다.
+- 계정: 자기보다 높은 역할의 계정은 만들거나 바꾸거나 지울 수 없고, 자신을 포함해 누구도 자기 역할 위로 올릴 수 없습니다.
+- SSO: 계정은 이름이 아니라 IdP 의 subject 에 묶입니다. SSO 가 만든 기존 계정은 다음 로그인 때 묶입니다. 기존 로컬 계정을 SSO 로 쓰려면 관리자가 `continuum user link-sso <username>` 을 실행합니다(해제: `unlink-sso`).
 
 데스크톱·확장:
 
@@ -197,6 +211,7 @@ pnpm --filter @continuum/extension build              # .output/chrome-mv3 → c
 | `DATABASE_URL` | `sqlite:///./local.db` 또는 `postgresql://…` (SQLite 는 로컬 디스크만, NFR-A04) |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | compose postgres |
 | `CONTINUUM_TOKEN` | 설정 시 `/v1/*` 에 `Authorization: Bearer` 필요 (FR-S02 로컬 토큰) |
+| `CONTINUUM_COPY_ROOTS` | system-admin 이 아닌 사용자가 복사·탐색할 수 있는 Controller 호스트 폴더, 쉼표 구분 (기본 없음) |
 | `CONTINUUM_ALLOWED_ORIGINS` | CORS 허용 Origin (기본: `localhost:5173`, `tauri://localhost`, `chrome-extension://*`). 같은 origin 은 항상 허용 |
 | `CONTINUUM_WEB_DIR` | 지정 시 Controller 가 `apps/web/dist` 를 `/` 로 서빙 |
 | `CONTINUUM_AGENT_ADDR` | Agent mTLS 엔드포인트 (기본 `127.0.0.1:8443`, `off` = 단일 머신) |
@@ -226,7 +241,7 @@ pnpm --filter @continuum/extension build              # .output/chrome-mv3 → c
 | 영역 | 엔드포인트 |
 |---|---|
 | 상태 | `GET /healthz` · `GET /readyz` · `GET /v1/info` · `GET /v1/overview` · `GET /v1/nodes` |
-| 인증·사용자 | `GET /v1/auth/status` (`oidc` 포함) · `POST /v1/auth/login {username,password,code}\|logout` · `GET /v1/auth/me` · `PUT /v1/auth/password` · `GET/POST /v1/users` · `PATCH/DELETE /v1/users/{id}` |
+| 인증·사용자 | `GET /v1/auth/status` (`oidc` 포함) · `POST /v1/auth/login {username,password,code}\|logout` · `GET /v1/auth/me` · `PUT /v1/auth/password` · `GET/POST /v1/users` · `PATCH/DELETE /v1/users/{id}` (`link_sso`) |
 | MFA·SSO | `POST /v1/auth/mfa/setup\|enable\|disable {code}` · `GET /v1/auth/oidc/login?return=` → IdP → `GET /v1/auth/oidc/callback` → UI `#oidc_token=` |
 | 2인 승인 | `GET /v1/approvals[?state=]` · `GET /v1/approvals/{id}` · `POST /v1/approvals/{id}/approve\|reject` — 대상 작업 재시도 시 `X-Approval-Id` 헤더 |
 | VFS | `GET /v1/vfs` · `POST /v1/vfs/mount {volume,mountpoint,read_only}` · `POST /v1/vfs/unmount {mountpoint}` · `GET /v1/volumes/{v}/local-mount?mountpoint=` (mergerfs 명령·fstab·systemd) |

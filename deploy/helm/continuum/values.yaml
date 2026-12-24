@@ -81,7 +81,7 @@ metrics:
     enabled: false                    # Prometheus Operator
     interval: 30s
     labels: {}
-    bearerTokenSecret: {}             # {name: continuum-token, key: CONTINUUM_TOKEN} when logins are enabled
+    bearerTokenSecret: {}             # {name: continuum-token, key: CONTINUUM_TOKEN} — /metrics always needs it from another pod
   grafanaDashboard:
     enabled: false                    # ConfigMap picked up by the Grafana sidecar
     labels: { grafana_dashboard: "1" }
