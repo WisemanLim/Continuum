@@ -20,8 +20,9 @@ Continuum detects each component at runtime and explains how to install it when 
 ## Bundled software and base images
 
 `THIRD_PARTY_NOTICES.md` covers what is compiled or bundled into the release artifacts. It is in every archive, at
-`/usr/share/doc/continuum/` in the deb/rpm packages and container images, in the resources of the desktop app and at the
-root of the browser extension. The container images also contain their base image, whose licenses it does not repeat:
+`/usr/share/doc/continuum/` in the `continuum` deb/rpm packages and container images, in the resources of the desktop app
+(also at `/usr/share/doc/continuum-desktop/` in its deb/rpm) and at the root of the browser extension. The CLI, controller
+and agent package `continuum` and the desktop package `continuum-desktop` can be installed together. The container images also contain their base image, whose licenses it does not repeat:
 
 | Image | Based on | Licenses of the base |
 |---|---|---|

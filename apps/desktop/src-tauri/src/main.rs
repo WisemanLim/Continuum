@@ -20,7 +20,7 @@ fn main() {
             // catalog must live on a local disk (SQLite WAL, NFR-A04)
             let db = format!("sqlite:///{}", data_dir.join("continuum.db").display());
             let addr = std::env::var("CONTROLLER_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
-            match app.shell().sidecar("continuum-controller") {
+            match app.shell().sidecar("continuum-desktop-controller") {
                 Ok(cmd) => {
                     let (mut rx, child) = cmd
                         .env("ENV", "desktop")

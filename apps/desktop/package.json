@@ -6,7 +6,7 @@
     "tauri": "tauri",
     "dev": "pnpm sidecar && tauri dev",
     "build": "pnpm sidecar && tauri build",
-    "sidecar": "mkdir -p src-tauri/binaries && cd ../.. && CGO_ENABLED=0 go build -o apps/desktop/src-tauri/binaries/continuum-controller-$(rustc -vV | sed -n \"s/host: //p\") ./cmd/controller"
+    "sidecar": "node sidecar.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0"

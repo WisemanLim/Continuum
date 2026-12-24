@@ -76,7 +76,7 @@
 | CLI | `cmd/continuum` (`ctm` = 심볼릭 링크) | 같은 REST API 호출 |
 | 마이그레이션 | `cmd/migrate`, `internal/store/migrations/*.sql` | embed, SQLite·PostgreSQL 공용 |
 | Web UI | `apps/web` | Vite + React + TS, dnd-kit, 디자인 토큰(라이트/다크) |
-| 데스크톱 | `apps/desktop` | Tauri v2 셸 + Controller 사이드카 |
+| 데스크톱 | `apps/desktop` | Tauri v2 셸 + Controller 사이드카 (deb/rpm 패키지명 `continuum-desktop`, CLI 는 `continuum`) |
 | Chrome 확장 | `apps/extension` | wxt MV3: 사이드 패널(T1) + 전체 콘솔(web UI 재사용) + 브라우저 로컬 풀(T2) + native host(T3) |
 
 ## 기술 스택

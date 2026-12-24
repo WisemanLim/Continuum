@@ -34,22 +34,10 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/continuum-controller"
+      "binaries/continuum-desktop-controller"
     ],
     "resources": {
       "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
-    },
-    "linux": {
-      "deb": {
-        "files": {
-          "/usr/share/doc/continuum/THIRD_PARTY_NOTICES.md": "../../../THIRD_PARTY_NOTICES.md"
-        }
-      },
-      "rpm": {
-        "files": {
-          "/usr/share/doc/continuum/THIRD_PARTY_NOTICES.md": "../../../THIRD_PARTY_NOTICES.md"
-        }
-      }
     }
   }
 }

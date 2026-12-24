@@ -78,7 +78,7 @@ Not implemented: Windows WinFsp VFS · native macOS VFS (E31 BLOCKED; macOS uses
 | CLI | `cmd/continuum` (`ctm` = symlink) | calls the same REST API |
 | Migrations | `cmd/migrate`, `internal/store/migrations/*.sql` | embedded, shared by SQLite and PostgreSQL |
 | Web UI | `apps/web` | Vite + React + TS, dnd-kit, light/dark design tokens |
-| Desktop | `apps/desktop` | Tauri v2 shell + controller sidecar |
+| Desktop | `apps/desktop` | Tauri v2 shell + controller sidecar (deb/rpm package `continuum-desktop`; the CLI is `continuum`) |
 | Chrome extension | `apps/extension` | wxt MV3: side panel (T1) + full console (reuses the web UI) + browser-local pool (T2) + native host (T3) |
 
 ## Tech stack
