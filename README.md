@@ -93,7 +93,7 @@
 | 패키지 | go modules · pnpm 11 workspaces · cargo |
 | 로컬 프로세스 | goreman (`Procfile.dev`) |
 | SMB 접근점 | Samba 4.17 + mergerfs 2.33 (debian bookworm 컨테이너, Docker) |
-| VFS · 감시 | hanwen/go-fuse v2.11 (Linux FUSE) · fsnotify v1.10 |
+| VFS · 감시 | hanwen/go-fuse v2.12 (Linux FUSE) · fsnotify v1.10 |
 | 비밀 저장 | OS 명령 래핑: `security`(macOS) · `secret-tool`(Linux) · PowerShell PasswordVault(Windows) |
 | 인증 확장 | TOTP(RFC 6238, 표준 라이브러리) · OIDC Authorization Code + PKCE (RS256 JWKS 직접 검증) · go-ldap v3.4 (LDAP/AD) |
 | 릴리즈 | goreleaser v2(재현 빌드, cosign keyless, notarytool, jsign/Azure Trusted Signing, syft SBOM, ghcr 이미지) · attest-build-provenance · tauri-action · wxt submit · dependabot · govulncheck |
@@ -103,7 +103,7 @@
 
 ## 사전 요구사항
 
-- Go 1.27+, Node 26+, pnpm (`npm install -g pnpm@11.10.0`), GNU Make, Docker Desktop(dev 스택·SMB 접근점 — 없으면 접근점만 비활성)
+- Go 1.27+ (정확한 최소 버전은 `go.mod`), Node 26+, pnpm (`npm install -g pnpm@11.10.0`), GNU Make, Docker Desktop(dev 스택·SMB 접근점 — 없으면 접근점만 비활성)
 - goreman: `go install github.com/mattn/goreman@latest` (`$(go env GOPATH)/bin` 을 PATH 에)
 - 데스크톱 빌드: Rust stable (`rustup`, `~/.cargo/bin` 을 PATH 에)
 - E2E: Google Chrome(웹) · `npx playwright install chromium`(확장 — 정식 Chrome 은 `--load-extension` 차단)
@@ -182,7 +182,7 @@ docker compose --env-file .env.dev --profile app exec controller /continuum user
 
 | 명령 | 설명 |
 |------|------|
-| `make preflight` | Go 1.27+·Node 26+ 필수, pnpm·docker·goreman·cargo 점검 |
+| `make preflight` | Go(`go.mod` 의 버전 이상)·Node 26+ 필수, pnpm·docker·goreman·cargo 점검 |
 | `make test` | `go test ./...` + `pnpm -r --if-present test` (vitest) |
 | `make e2e` | web·확장(+T3 시험 빌드) 빌드 후 Playwright E2E (실제 Controller·Agent·native host) |
 | `make release-check` | 공급망 정적 검증: 재현 빌드(2회 빌드 SHA-256 비교) · THIRD_PARTY_NOTICES 생성 · 릴리즈 설정 lint |

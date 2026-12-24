@@ -33,10 +33,17 @@ help:  ## 타겟 목록
 	@echo "  db-* 는 ENV=<env> 로 대상 지정 (기본 local)"
 
 ## --- 사전 호환성 점검 / Preflight (env-init 전 실행 권장) ---
+# 최소 Go 버전은 go.mod 의 go 지시자. `go version` 은 GOTOOLCHAIN=auto 면 자동 선택된 툴체인, local 이면 설치본을 보고한다.
+# patch 가 없는 버전(1.28rc1)은 1.28.0 보다 낮게 비교
+GO_MIN = $(shell awk '$$1 == "go" { print $$2; exit }' go.mod)
 preflight:  ## 런타임·도구 버전 호환성 점검
 	@echo "=== Preflight: continuum (go + pnpm) ==="
-	@command -v go >/dev/null 2>&1 || (echo "FAIL: Go 미설치 (1.27+)" && exit 1)
-	@go version | awk '{split($$3,v,"go"); split(v[2],n,"."); if(n[1]+0<1 || (n[1]+0==1 && n[2]+0<27)) print "FAIL: Go 1.27+ 필요 (현재: " $$3 ")"}'
+	@command -v go >/dev/null 2>&1 || (echo "FAIL: Go 미설치 ($(GO_MIN)+)" && exit 1)
+	@go version | awk -v min="$(GO_MIN)" ' \
+	  function num(s,  n, c) { c = split(s, n, "."); return n[1]*1000000 + n[2]*1000 + (c > 2 ? n[3] : -1) } \
+	  { for (i = 1; i <= NF; i++) if (cur == "" && $$i ~ /^go[0-9]/) cur = substr($$i, 3) } \
+	  END { if (min == "" || cur == "" || num(cur) < num(min)) { \
+	    print "FAIL: Go " min "+ 필요 (현재: " (cur == "" ? "확인 불가" : "go" cur) ")"; exit 1 } }'
 	@command -v node >/dev/null 2>&1 || (echo "FAIL: Node 미설치 (26+)" && exit 1)
 	@node -e 'const m=+process.versions.node.split(".")[0]; if(m<26){console.log("FAIL: Node 26+ 필요 (현재: "+process.version+")");process.exit(1)}'
 	@command -v pnpm >/dev/null 2>&1 || echo "WARN: pnpm 미설치 — npm install -g pnpm@11.10.0 (apps/* 빌드 필요)"

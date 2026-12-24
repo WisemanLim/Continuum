@@ -4,7 +4,7 @@
 
 | # | 케이스 | 명령 | 기대 결과 |
 |---|---|---|---|
-| 1 | 도구 점검 | `make preflight` | `=== Preflight OK ===` (Go 1.27+, Node 26+ 필수. pnpm/docker/goreman/cargo 는 WARN 가능) |
+| 1 | 도구 점검 | `make preflight` | `=== Preflight OK ===` (Go 는 `go.mod` 의 버전 이상, Node 26+ 필수. pnpm/docker/goreman/cargo 는 WARN 가능) |
 | 2 | 의존성·빌드 | `make local-build` | `go build ./...` 성공, `pnpm install` 성공 |
 | 3 | 로컬 기동 | `make local-all` | SQLite 모드 메시지, goreman 백그라운드 기동 (controller·agent·web) |
 | 4 | 헬스 체크 | `curl -s localhost:8080/healthz` | `{"env":"local","status":"ok","version":"0.0.0-dev"}` |

@@ -67,6 +67,14 @@ for d in g.get("dockers_v2", []):
     check((ROOT / d["dockerfile"]).exists(), f"dockers_v2: {d['dockerfile']} not found")
 check(any(s.get("artifacts") == "checksum" and s.get("cmd") == "cosign" for s in g.get("signs", [])), "signs: cosign keyless signature of checksums missing")
 check({s.get("artifacts") for s in g.get("sboms", [])} >= {"archive", "package"}, "sboms: archives and packages must get an SBOM")
+# the license notices must cover every released platform with the same build settings
+src = re.search(r"^var targets = \[\]string\{(.*?)^\}", (ROOT / "tools/notices/main.go").read_text(), re.S | re.M)
+notice_targets = set(re.findall(r'"(\w+/\w+)"', src.group(1))) if src else set()
+for bid, b in builds.items():
+    released = {f"{o}/{a}" for o in b.get("goos", []) for a in b.get("goarch", [])}
+    check(released == notice_targets, f"build {bid}: goos/goarch differ from targets in tools/notices/main.go: {sorted(released ^ notice_targets)}")
+    extra = {"tags", "ignore", "targets", "overrides"} & set(b) or [f for f in b.get("flags", []) if "-tags" in f]
+    check(not extra, f"build {bid}: {sorted(extra)} not handled by tools/notices")
 check(any("tools/notices" in h for h in g.get("before", {}).get("hooks", [])), "before.hooks: THIRD_PARTY_NOTICES generation missing")
 
 # ---- controller images serve the web UI (E37) ----

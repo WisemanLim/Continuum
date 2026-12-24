@@ -56,4 +56,4 @@
 
 ## 버전 (실측 설치값)
 
-Go 1.27.5 · Node 26.15 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 8.4 · TypeScript 7.1 · Vitest 5.1 · Playwright 1.66 · wxt 0.21.5 · Tauri 2.13 · modernc sqlite 1.60 · pgx 5.11 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.2.4 · connect-go 1.21 · golang.org/x/sys 0.48 (Windows SCM) · hanwen/go-fuse 2.11 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.14 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.40.
+Go 1.27.5 · Node 26.15 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 8.4 · TypeScript 7.1 · Vitest 5.1 · Playwright 1.66 · wxt 0.21.5 · Tauri 2.13 · modernc sqlite 1.64 · pgx 5.13 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.3.0 · connect-go 1.21 · golang.org/x/sys 0.51 (Windows SCM) · hanwen/go-fuse 2.12 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.15 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.45.
