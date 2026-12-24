@@ -5,7 +5,11 @@
 *.local
 *.pem
 *.key
-secrets.*
+secrets.json
+secrets.yaml
+secrets.yml
+secrets.toml
+secrets.env
 .secrets/
 *.log
 logs/
