@@ -35,8 +35,8 @@ help:  ## 타겟 목록
 ## --- 사전 호환성 점검 / Preflight (env-init 전 실행 권장) ---
 preflight:  ## 런타임·도구 버전 호환성 점검
 	@echo "=== Preflight: continuum (go + pnpm) ==="
-	@command -v go >/dev/null 2>&1 || (echo "FAIL: Go 미설치 (1.26+)" && exit 1)
-	@go version | awk '{split($$3,v,"go"); split(v[2],n,"."); if(n[1]+0<1 || (n[1]+0==1 && n[2]+0<26)) print "FAIL: Go 1.26+ 필요 (현재: " $$3 ")"}'
+	@command -v go >/dev/null 2>&1 || (echo "FAIL: Go 미설치 (1.27+)" && exit 1)
+	@go version | awk '{split($$3,v,"go"); split(v[2],n,"."); if(n[1]+0<1 || (n[1]+0==1 && n[2]+0<27)) print "FAIL: Go 1.27+ 필요 (현재: " $$3 ")"}'
 	@command -v node >/dev/null 2>&1 || (echo "FAIL: Node 미설치 (26+)" && exit 1)
 	@node -e 'const m=+process.versions.node.split(".")[0]; if(m<26){console.log("FAIL: Node 26+ 필요 (현재: "+process.version+")");process.exit(1)}'
 	@command -v pnpm >/dev/null 2>&1 || echo "WARN: pnpm 미설치 — npm install -g pnpm@11.10.0 (apps/* 빌드 필요)"

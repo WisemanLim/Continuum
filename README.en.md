@@ -85,7 +85,7 @@ Not implemented: Windows WinFsp VFS · native macOS VFS (E31 BLOCKED; macOS uses
 
 | Area | Tool |
 |------|------|
-| Controller · CLI · Agent | Go 1.26 (no cgo), `net/http` REST + SSE, cobra, connect-go (JSON codec, agent stream) |
+| Controller · CLI · Agent | Go 1.27 (no cgo), `net/http` REST + SSE, cobra, connect-go (JSON codec, agent stream) |
 | DB | SQLite (modernc, WAL, local/M1) · PostgreSQL 17 (pgx, dev/staging/prod) |
 | Hash · IDs | BLAKE3 (zeebo/blake3) · ULID |
 | Disk discovery | gopsutil + diskutil (macOS) / lsblk (Linux) / Get-Volume (Windows) |
@@ -105,7 +105,7 @@ Not implemented: Windows WinFsp VFS · native macOS VFS (E31 BLOCKED; macOS uses
 
 ## Prerequisites
 
-- Go 1.26+, Node 26+, pnpm (`npm install -g pnpm@11.10.0`), GNU Make, Docker Desktop (dev stack and SMB access point — without Docker only the access point is unavailable)
+- Go 1.27+, Node 26+, pnpm (`npm install -g pnpm@11.10.0`), GNU Make, Docker Desktop (dev stack and SMB access point — without Docker only the access point is unavailable)
 - goreman: `go install github.com/mattn/goreman@latest` (put `$(go env GOPATH)/bin` on PATH)
 - Desktop builds: Rust stable (`rustup`, put `~/.cargo/bin` on PATH)
 - E2E: Google Chrome (web) · `npx playwright install chromium` (extension — branded Chrome blocks `--load-extension`)
@@ -184,7 +184,7 @@ docker compose --env-file .env.dev --profile app exec controller /continuum user
 
 | Command | Description |
 |------|------|
-| `make preflight` | requires Go 1.26+ and Node 26+; checks pnpm, docker, goreman, cargo |
+| `make preflight` | requires Go 1.27+ and Node 26+; checks pnpm, docker, goreman, cargo |
 | `make test` | `go test ./...` + `pnpm -r --if-present test` (vitest) |
 | `make e2e` | build web and extension (+ T3 test build), then Playwright E2E (real controller, agent and native host) |
 | `make release-check` | supply-chain checks: reproducible build (two builds, SHA-256 compare) · THIRD_PARTY_NOTICES · release config lint |

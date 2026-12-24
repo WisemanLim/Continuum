@@ -7,7 +7,7 @@
 | 항목 | 선택 |
 |---|---|
 | 프로파일 | `custom` (base: `go-gin`) |
-| 백엔드 | Go 1.26 — Controller(+내장 Agent, M1) · CLI · migrate 단일 모듈, `CGO_ENABLED=0` |
+| 백엔드 | Go 1.27 — Controller(+내장 Agent, M1) · CLI · migrate 단일 모듈, `CGO_ENABLED=0` |
 | API | **REST/JSON + SSE** (`net/http`) — implement 시작 시 사용자 결정 |
 | Agent 전송 (P3) | **connect-go** 양방향 스트림 + JSON 코덱(protoc 없음), mTLS(자체 CA, TLS 1.3), 파일 바이트는 별도 HTTP blob 스트림 — implement P3 사용자 결정 |
 | 인증 (P3) | 사용자·세션(PBKDF2-SHA256, 표준 라이브러리) + RBAC 5역할 |
@@ -56,4 +56,4 @@
 
 ## 버전 (실측 설치값)
 
-Go 1.26.4 · Node 26.15 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 8.4 · TypeScript 7.1 · Vitest 5.1 · Playwright 1.66 · wxt 0.21.5 · Tauri 2.13 · modernc sqlite 1.60 · pgx 5.11 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.2.4 · connect-go 1.21 · golang.org/x/sys 0.48 (Windows SCM) · hanwen/go-fuse 2.11 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.14 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.40.
+Go 1.27.5 · Node 26.15 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 8.4 · TypeScript 7.1 · Vitest 5.1 · Playwright 1.66 · wxt 0.21.5 · Tauri 2.13 · modernc sqlite 1.60 · pgx 5.11 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.2.4 · connect-go 1.21 · golang.org/x/sys 0.48 (Windows SCM) · hanwen/go-fuse 2.11 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.14 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.40.
