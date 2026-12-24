@@ -169,6 +169,13 @@ bin/continuum --token <설정 토큰> user add admin --role system-admin
 pnpm --filter @continuum/desktop dev                  # 사이드카 빌드 + Tauri 개발 창
 pnpm --filter @continuum/desktop build --bundles app  # Continuum.app (Controller 사이드카 포함)
 pnpm --filter @continuum/extension build              # .output/chrome-mv3 → chrome://extensions 에서 "압축해제된 확장 로드"
+CONTINUUM_EXTENSION_IDS=<확장 id> go run ./cmd/controller   # 확장이 접속할 Controller 는 그 id 를 허용해야 함
+```
+
+컨테이너(`make dev-all`)는 호스트 브라우저가 loopback 이 아니므로 `.env.<env>` 에 `CONTINUUM_TOKEN` 을 두거나 첫 사용자를 컨테이너 안에서 만든다:
+
+```bash
+docker compose --env-file .env.dev --profile app exec controller /continuum user add admin --role system-admin
 ```
 
 ## Make 사용법
@@ -210,9 +217,11 @@ pnpm --filter @continuum/extension build              # .output/chrome-mv3 → c
 | `CONTROLLER_URL` | Agent·CLI 가 붙을 URL |
 | `DATABASE_URL` | `sqlite:///./local.db` 또는 `postgresql://…` (SQLite 는 로컬 디스크만, NFR-A04) |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | compose postgres |
-| `CONTINUUM_TOKEN` | 설정 시 `/v1/*` 에 `Authorization: Bearer` 필요 (FR-S02 로컬 토큰) |
+| `CONTINUUM_TOKEN` | 설정 시 `/v1/*` 에 `Authorization: Bearer` 필요 (FR-S02 로컬 토큰). 비어 있고 사용자도 없으면 **이 머신(loopback)의 요청만** 응답. `?token=` 쿼리는 받지 않음(로그·방문 기록에 남음) |
 | `CONTINUUM_COPY_ROOTS` | system-admin 이 아닌 사용자가 복사·탐색할 수 있는 Controller 호스트 폴더, 쉼표 구분 (기본 없음) |
-| `CONTINUUM_ALLOWED_ORIGINS` | CORS 허용 Origin (기본: `localhost:5173`, `tauri://localhost`, `chrome-extension://*`). 같은 origin 은 항상 허용 |
+| `CONTINUUM_ALLOWED_HOSTS` | 추가로 허용할 `Host` 이름(쉼표). loopback·IP 주소·이 머신 이름은 항상 허용, 그 외 이름은 403 (DNS 리바인딩 차단) — 리버스 프록시·사내 DNS 사용 시 지정 |
+| `CONTINUUM_EXTENSION_IDS` | 허용할 Chrome 확장 id(쉼표, `chrome://extensions` 또는 사이드 패널 안내). 기본 없음 |
+| `CONTINUUM_ALLOWED_ORIGINS` | CORS 허용 Origin (기본: `localhost:5173`, `tauri://localhost`). 와일드카드 불가, 같은 origin 은 항상 허용 |
 | `CONTINUUM_WEB_DIR` | 지정 시 Controller 가 `apps/web/dist` 를 `/` 로 서빙 |
 | `CONTINUUM_AGENT_ADDR` | Agent mTLS 엔드포인트 (기본 `127.0.0.1:8443`, `off` = 단일 머신) |
 | `CONTINUUM_AGENT_URL` / `CONTINUUM_AGENT_SANS` | 토큰 명령에 넣을 공개 URL / 서버 인증서 추가 SAN |

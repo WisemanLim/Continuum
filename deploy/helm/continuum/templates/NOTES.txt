@@ -10,3 +10,4 @@ First login: create the system admin through the port-forward above with
         continuum user add <name> --role system-admin
 Until a user exists every other address needs apiToken.existingSecret or the one-time setup token from
         kubectl logs deploy/{{ include "continuum.fullname" . }} | grep "setup token"
+Names other than the ingress hosts and the service go in allowedHosts.

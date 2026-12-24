@@ -124,6 +124,11 @@ function Panel() {
             <span className={`dot ${data ? "ok" : "danger"}`} /> {data ? "Connected" : err ? `Controller disconnected (${err})` : "…"}
           </span>
         </div>
+        {!data && err && (
+          <span className="sub" data-testid="allow-hint">
+            If the Controller is running, start it with CONTINUUM_EXTENSION_IDS={browser.runtime.id}
+          </span>
+        )}
       </div>
       {data && (
         <>

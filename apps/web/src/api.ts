@@ -620,28 +620,86 @@ export const api = {
   auditVerify: () => call<{ intact: boolean; first_broken_seq: number }>("GET", "/v1/audit/verify"),
 };
 
-/** URL of the diagnostics zip (token as query: a download link cannot send headers). */
+/** URL of the diagnostics zip. Use with `downloadWithToken`. */
 export function diagnosticsURL(maskPaths: boolean): string {
-  const t = token();
-  return `${controllerURL()}/v1/diagnostics?mask=${maskPaths ? 1 : 0}${t ? `&token=${encodeURIComponent(t)}` : ""}`;
+  return `${controllerURL()}/v1/diagnostics?mask=${maskPaths ? 1 : 0}`;
 }
 
-/** URL of a job's failed items as CSV (token as query for plain links). */
+/** URL of a job's failed items as CSV. Use with `downloadWithToken`. */
 export function jobErrorsCSV(id: string): string {
-  const t = token();
-  return `${controllerURL()}/v1/jobs/${id}/errors?format=csv${t ? `&token=${encodeURIComponent(t)}` : ""}`;
+  return `${controllerURL()}/v1/jobs/${id}/errors?format=csv`;
 }
 
-/** Subscribe to all job progress (SSE /v1/events/stream). Returns unsubscribe. */
-export function streamProgress(onEvent: (p: Progress) => void): () => void {
+/** Download `url` with the Authorization header (a plain link cannot send it, and tokens do not belong in URLs). */
+export async function downloadWithToken(url: string, fallbackName: string): Promise<void> {
   const t = token();
-  const es = new EventSource(controllerURL() + "/v1/events/stream" + (t ? `?token=${encodeURIComponent(t)}` : ""));
-  es.onmessage = (m) => {
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: t ? { Authorization: `Bearer ${t}` } : {} });
+  } catch {
+    throw new ApiError(0, "offline", "Controller disconnected");
+  }
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}));
+    if (res.status === 401) window.dispatchEvent(new Event("continuum:auth-required"));
+    throw new ApiError(res.status, e.error?.code ?? "internal", e.error?.message ?? res.statusText, e.error?.info);
+  }
+  const href = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
+const STREAM_RETRY_MS = 3000;
+
+/** Subscribe to all job progress (SSE /v1/events/stream). Returns unsubscribe.
+ *  Read with fetch, not EventSource, so the token travels in a header. Reconnects like EventSource: after the
+ *  stream ends, a network error or a 5xx, but not after a 4xx. */
+export function streamProgress(onEvent: (p: Progress) => void): () => void {
+  const ctl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = async () => {
     try {
-      onEvent(JSON.parse(m.data) as Progress);
+      const t = token();
+      const res = await fetch(controllerURL() + "/v1/events/stream", {
+        headers: { Accept: "text/event-stream", ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+        signal: ctl.signal,
+      });
+      if (res.status >= 400 && res.status < 500) return;
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const l of lines) {
+            if (!l.startsWith("data:")) continue; // the Controller sends one data line per event, plus ": keepalive"
+            let p: Progress;
+            try {
+              p = JSON.parse(l.slice(5)) as Progress;
+            } catch {
+              continue; /* ignore malformed */
+            }
+            if (!ctl.signal.aborted) onEvent(p);
+          }
+        }
+      }
     } catch {
-      /* ignore malformed */
+      /* offline or aborted */
     }
+    if (!ctl.signal.aborted) timer = setTimeout(() => void run(), STREAM_RETRY_MS);
   };
-  return () => es.close();
+  void run();
+  return () => {
+    ctl.abort();
+    clearTimeout(timer);
+  };
 }

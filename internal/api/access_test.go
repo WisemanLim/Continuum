@@ -35,7 +35,7 @@ func TestNoAccountIsNotOpenToTheNetwork(t *testing.T) {
 		peer, host string
 		hdr        map[string]string
 	}{
-		"lan peer":      {"192.0.2.7:5000", "controller.lan:8080", nil},
+		"lan peer":      {"192.0.2.7:5000", "192.0.2.1:8080", nil},
 		"lan peer, lie": {"192.0.2.7:5000", "localhost:8080", nil},
 		"local proxy":   {"127.0.0.1:5000", "localhost:8080", map[string]string{"X-Forwarded-For": "192.0.2.7"}},
 	} {
@@ -57,7 +57,7 @@ func TestReboundDomainIsRefused(t *testing.T) {
 	s := newHarness(t, "").srv.Config.Handler
 	o := map[string]string{"Origin": "http://evil.example:8080"}
 	for _, q := range []struct{ method, path, body string }{{"GET", "/v1/fs/browse", ""}, {"POST", "/v1/users", firstAdmin}} {
-		if w := raw(s, q.method, q.path, "127.0.0.1:5000", "evil.example:8080", o, q.body); w.Code != 401 {
+		if w := raw(s, q.method, q.path, "127.0.0.1:5000", "evil.example:8080", o, q.body); w.Code != 403 {
 			t.Errorf("%s %s → %d", q.method, q.path, w.Code)
 		}
 	}

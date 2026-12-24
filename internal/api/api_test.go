@@ -29,6 +29,7 @@ type harness struct {
 	srv  *httptest.Server
 	root string
 	tok  string
+	api  *Server
 }
 
 func newHarness(t *testing.T, token string) *harness {
@@ -43,10 +44,10 @@ func newHarness(t *testing.T, token string) *harness {
 		t.Fatal(err)
 	}
 	e := transfer.New(c)
-	s := &Server{C: c, E: e, Env: "test", Token: token, Origins: []string{"http://localhost:5173", "chrome-extension://*"}}
+	s := &Server{C: c, E: e, Env: "test", Token: token, Origins: []string{"http://localhost:5173", "chrome-extension://abcdef"}}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { ts.Close(); e.Shutdown(); db.Close() })
-	return &harness{t: t, srv: ts, root: root, tok: token}
+	return &harness{t: t, srv: ts, root: root, tok: token, api: s}
 }
 
 func (h *harness) do(method, path string, body any, out any) int {
@@ -189,6 +190,11 @@ func TestSecurityGuards(t *testing.T) {
 	resp, _ = http.DefaultClient.Do(req)
 	if resp.StatusCode != 200 || resp.Header.Get("Access-Control-Allow-Origin") != "chrome-extension://abcdef" {
 		t.Fatalf("extension origin → %d %q", resp.StatusCode, resp.Header.Get("Access-Control-Allow-Origin"))
+	}
+	// other extensions are refused
+	req.Header.Set("Origin", "chrome-extension://abcdefg")
+	if resp, _ = http.DefaultClient.Do(req); resp.StatusCode != 403 {
+		t.Fatalf("foreign extension → %d", resp.StatusCode)
 	}
 	// same-origin requests (UI served by the controller) carry Origin = own host → allowed
 	req.Header.Set("Origin", h.srv.URL)

@@ -1587,7 +1587,17 @@ func (a *app) accessCmd() *cobra.Command {
 				fmt.Fprintf(w, "# one-shot\n%s\n\n# /etc/fstab\n%s\n\n# /etc/systemd/system/%s\n%s", m.Command, m.Fstab, m.UnitName, m.SystemdUnit)
 			})
 		}
-		out, err := exec.Command("sh", "-c", m.Command).CombinedOutput()
+		// never run a command line sent by the Controller: only its mergerfs arguments, without a shell
+		if err := access.ValidMountpoint(mp); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(m.Source, "/") || m.Options == "" {
+			return fmt.Errorf("unexpected local-mount reply — is the Controller older than this CLI? (use --print)")
+		}
+		if err := os.MkdirAll(mp, 0o755); err != nil {
+			return err
+		}
+		out, err := exec.Command("mergerfs", "-o", m.Options, m.Source, mp).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("%v: %s", err, out)
 		}

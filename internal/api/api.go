@@ -5,6 +5,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,6 @@ import (
 	"io"
 	"log"
 	"maps"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,7 +44,8 @@ type Server struct {
 	Token string // optional bearer token (FR-S02 local token)
 	// SetupToken lets another machine create the first user (generated at startup, dead once a user exists).
 	SetupToken string
-	Origins    []string // allowed CORS origins (exact, or prefix ending with '*')
+	Origins    []string // allowed CORS origins (exact)
+	Hosts      []string // extra Host header names (CONTINUUM_ALLOWED_HOSTS); loopback and IP literals always pass
 	WebDir     string   // optional static web UI (apps/web/dist)
 	A          *access.Manager
 	N          *ops.Notifier
@@ -727,7 +728,7 @@ func ok200(v any, err error) (any, error) {
 	return statusResp{200, v}, nil
 }
 
-// guard applies CORS (allowed origins only), JSON-only mutations (blocks CSRF via simple requests) and bearer auth.
+// guard applies the Host allowlist (DNS rebinding), CORS (allowed origins only), JSON-only mutations (blocks CSRF via simple requests) and bearer auth.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -736,12 +737,17 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Approval-Id")
+			w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition") // download file names
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		api := strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/metrics"
+		if api && !s.hostAllowed(r.Host) {
+			writeErr(w, core.Errf(core.CodePermission, "host %s not allowed — add it to CONTINUUM_ALLOWED_HOSTS", r.Host))
+			return
+		}
 		if api && origin != "" && !s.originAllowed(origin, r.Host) {
 			writeErr(w, core.Errf(core.CodePermission, "origin %s not allowed", origin))
 			return
@@ -764,11 +770,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	})
 }
 
+// bearer reads the token from the header only: tokens in URLs end up in logs and browser history.
 func bearer(r *http.Request) string {
-	if tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "); tok != "" {
-		return tok
-	}
-	return r.URL.Query().Get("token") // EventSource / download links cannot send headers
+	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
 
 // singleUser reports whether r may act as System Admin while no user exists: with CONTINUUM_TOKEN when it is
@@ -776,22 +780,9 @@ func bearer(r *http.Request) string {
 func (s *Server) singleUser(r *http.Request) bool {
 	tok := bearer(r)
 	if s.Token != "" {
-		return tok == s.Token
+		return s.tokenMatches(tok)
 	}
-	return s.SetupToken != "" && tok == s.SetupToken || fromThisMachine(r)
-}
-
-// fromThisMachine: a loopback peer that also addressed the API by a loopback name. The Host check stops web pages
-// whose domain was re-pointed at 127.0.0.1, the header check stops requests relayed by a reverse proxy.
-func fromThisMachine(r *http.Request) bool {
-	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Via"} {
-		if r.Header.Get(h) != "" {
-			return false
-		}
-	}
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
-	host := (&url.URL{Host: r.Host}).Hostname()
-	return err == nil && net.ParseIP(peer).IsLoopback() && (strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback())
+	return s.SetupToken != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.SetupToken)) == 1 || localRequest(r)
 }
 
 // authorize authenticates the caller and checks the RBAC matrix (FR-S01, S02).
@@ -822,7 +813,7 @@ func (s *Server) authorize(r *http.Request) (*http.Request, error) {
 	switch {
 	case tok == "":
 		return nil, core.Errf(core.CodeUnauthenticated, "login required")
-	case s.Token != "" && tok == s.Token: // automation token = System Admin
+	case s.tokenMatches(tok): // automation token = System Admin
 		user, role = "token", auth.SystemAdmin
 	default:
 		u, ok := s.Auth.Resolve(r.Context(), tok)
@@ -851,12 +842,7 @@ func (s *Server) originAllowed(o, host string) bool {
 	if u, err := url.Parse(o); err == nil && u.Host == host && (u.Scheme == "http" || u.Scheme == "https") {
 		return true
 	}
-	for _, a := range s.Origins {
-		if a == o || (strings.HasSuffix(a, "*") && strings.HasPrefix(o, strings.TrimSuffix(a, "*"))) {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.Origins, o)
 }
 
 func spa(dir string) http.Handler {

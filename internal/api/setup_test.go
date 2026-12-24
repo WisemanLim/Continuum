@@ -26,7 +26,7 @@ func TestSetupToken(t *testing.T) {
 	t.Cleanup(func() { e.Shutdown(); db.Close() })
 	a := auth.New(c)
 	a.Iterations = 1000
-	s := (&Server{C: c, E: e, Auth: a, SetupToken: "setup-123"}).Handler()
+	s := (&Server{C: c, E: e, Auth: a, SetupToken: "setup-123", Hosts: []string{"controller.lan"}}).Handler()
 	do := func(method, path, tok, body string) (int, map[string]any) {
 		hdr := map[string]string{}
 		if tok != "" {

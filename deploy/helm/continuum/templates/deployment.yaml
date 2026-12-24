@@ -46,6 +46,14 @@ spec:
             {{- if .Values.allowedOrigins }}
             - { name: CONTINUUM_ALLOWED_ORIGINS, value: {{ .Values.allowedOrigins | quote }} }
             {{- end }}
+            {{- $fn := include "continuum.fullname" . }}
+            {{- $hosts := list $fn (printf "%s.%s" $fn .Release.Namespace) (printf "%s.%s.svc" $fn .Release.Namespace) (printf "%s.%s.svc.cluster.local" $fn .Release.Namespace) }}
+            {{- if .Values.ingress.enabled }}{{- range .Values.ingress.hosts }}{{- $hosts = append $hosts .host }}{{- end }}{{- end }}
+            {{- with .Values.allowedHosts }}{{- $hosts = append $hosts . }}{{- end }}
+            - { name: CONTINUUM_ALLOWED_HOSTS, value: {{ join "," $hosts | quote }} }
+            {{- if .Values.extensionIds }}
+            - { name: CONTINUUM_EXTENSION_IDS, value: {{ .Values.extensionIds | quote }} }
+            {{- end }}
             - { name: CONTINUUM_PKI_DIR, value: /data/pki }
             - { name: CONTINUUM_ACCESS_DIR, value: /data/access }
             - { name: CONTINUUM_SECRETS, value: file }

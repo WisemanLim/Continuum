@@ -75,14 +75,16 @@ func main() {
 	if err := eng.Recover(ctx); err != nil {
 		log.Printf("recover: %v", err)
 	}
-	origins := strings.Split(getenv("CONTINUUM_ALLOWED_ORIGINS",
-		"http://localhost:5173,http://127.0.0.1:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost,chrome-extension://*"), ",")
+	origins, err := allowedOrigins(getenv("CONTINUUM_ALLOWED_ORIGINS", defaultOrigins), os.Getenv("CONTINUUM_EXTENSION_IDS"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	accessDir := os.Getenv("CONTINUUM_ACCESS_DIR")
 	if accessDir == "" {
 		base, _ := os.UserConfigDir()
 		accessDir = filepath.Join(base, "Continuum", "access-"+c.ControllerID)
 	}
-	srv := &api.Server{C: c, E: eng, Env: env, Token: os.Getenv("CONTINUUM_TOKEN"), Origins: origins, WebDir: os.Getenv("CONTINUUM_WEB_DIR"),
+	srv := &api.Server{C: c, E: eng, Env: env, Token: os.Getenv("CONTINUUM_TOKEN"), Origins: origins, Hosts: splitList(os.Getenv("CONTINUUM_ALLOWED_HOSTS")), WebDir: os.Getenv("CONTINUUM_WEB_DIR"),
 		A: access.New(c, accessDir)}
 	if srv.Token == "" && !loopback(addr) {
 		if a := auth.New(c); !a.Enabled(ctx) {
