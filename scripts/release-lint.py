@@ -94,9 +94,50 @@ check(all(any(c.get("src") == NOTICES for c in n.get("contents", [])) for n in g
 for d in g.get("dockers_v2", []):
     check(NOTICES in d.get("extra_files", []), f"dockers_v2 {d['id']}: {NOTICES} missing in extra_files")
     check(f"COPY {NOTICES} " in (ROOT / d["dockerfile"]).read_text(), f"{d['dockerfile']}: {NOTICES} not copied")
-tauri = json.loads((ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text())
+TAURI = ROOT / "apps/desktop/src-tauri"
+tauri = json.loads((TAURI / "tauri.conf.json").read_text())
 check(any(k.endswith(f"/{NOTICES}") for k in tauri["bundle"].get("resources", {})), f"tauri.conf.json: {NOTICES} missing in bundle.resources")
 check(NOTICES in (ROOT / "apps/extension/wxt.config.ts").read_text(), f"wxt.config.ts: {NOTICES} missing")
+
+# ---- desktop bundle: icons in git, installable next to the CLI package ----
+for icon in tauri["bundle"]["icon"]:
+    check((TAURI / icon).is_file(), f"tauri.conf.json: {icon} missing (pnpm --filter @continuum/desktop tauri icon assets/icon.svg)")
+linux = json.loads((TAURI / "tauri.linux.conf.json").read_text())
+name = linux.get("productName", tauri["productName"])  # Tauri names the deb/rpm after productName in kebab case
+crate = re.search(r'^name = "(.+)"', (TAURI / "Cargo.toml").read_text(), re.M).group(1)
+desktop_bins = {crate} | {b.rsplit("/", 1)[-1] for b in tauri["bundle"]["externalBin"]}
+clash = desktop_bins & {b["binary"] for b in builds.values()}
+check(not clash, f"/usr/bin/{sorted(clash)} is in both the desktop and the CLI packages")
+for n in g.get("nfpms", []):
+    check(name.lower().replace(" ", "-") != n["package_name"], f"desktop and CLI packages are both named {n['package_name']}")
+    for kind in ("deb", "rpm"):
+        files = linux["bundle"]["linux"][kind]["files"]
+        check(any(f.endswith(f"/{NOTICES}") for f in files), f"tauri.linux.conf.json: {NOTICES} missing in {kind}.files")
+        clash = set(files) & {c["dst"] for c in n.get("contents", [])}
+        check(not clash, f"{sorted(clash)} is in both the desktop and the CLI {kind}")
+
+# ---- docker build with the repository as context: COPY sources exist and pass .dockerignore ----
+ignore = [l.strip() for l in (ROOT / ".dockerignore").read_text().splitlines() if l.strip() and not l.startswith("#")]
+
+
+def ignored(path):
+    """Docker semantics: patterns are anchored at the root, match a path or its parents, and the last match wins."""
+    parts = path.strip("/").split("/")
+    prefixes = ["/".join(parts[:i + 1]) for i in range(len(parts))]
+    result = False
+    for pat in ignore:
+        rx = re.escape(pat.lstrip("!").strip("/")).replace(r"\*\*/", "(.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+        if any(re.fullmatch(rx, p) for p in prefixes):
+            result = not pat.startswith("!")
+    return result
+
+
+for line in re.findall(r"^COPY (?!--from)(.+)$", (ROOT / "Dockerfile").read_text(), re.M):
+    for f in [w for w in line.split() if not w.startswith("--")][:-1]:
+        check((ROOT / f).exists(), f"Dockerfile: COPY {f}: not found")
+        check(f == "." or not ignored(f), f"Dockerfile: COPY {f}: excluded by .dockerignore")
+for f in ("apps/web/node_modules/x", "apps/web/dist/x", "apps/desktop/src-tauri/target/x", "apps/web/.env.local", ".env.prod", "node_modules/x", "data/pki/ca.key"):
+    check(ignored(f), f".dockerignore: {f} must stay out of the build context")
 
 # ---- controller images serve the web UI (E37) ----
 for df in ("Dockerfile", "deploy/release/Dockerfile.controller"):
@@ -126,6 +167,8 @@ for wf in ("ci.yml", "release.yml"):
         check(w.get("permissions") == {"contents": "read"}, f"{rel}: default token permissions must be read-only")
         b = jobs.get("binaries", {})
         check(b.get("permissions", {}).get("id-token") == "write", f"{rel}: binaries needs id-token: write (keyless signing)")
+        for jid in ("desktop", "extension"):
+            check("binaries" in jobs.get(jid, {}).get("needs", []), f"{rel}: {jid} uploads to the release that the binaries job creates (needs:)")
         check("attest-build-provenance" in text, f"{rel}: build provenance attestation missing")
         check("goreleaser" in text and "args: check" in text, f"{rel}: goreleaser check step missing")
         check("tauri-action" in text and "wxt submit" in text, f"{rel}: desktop / extension publishing missing")
