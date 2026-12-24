@@ -1,8 +1,32 @@
 .git
 .docs
 .make
-node_modules
+dist
+# apps: only what the web stage of the Dockerfile copies
 apps
+!apps/web
+!apps/desktop/package.json
+!apps/extension/package.json
+apps/web/dist
+apps/web/e2e
+apps/web/playwright-report
+apps/web/test-results
+**/node_modules
 test/**/logs
-*.db
-.env*
+**/*.log
+**/*.tsbuildinfo
+# local data and secrets, in any folder
+**/*.db
+**/*.db-*
+**/.env*
+**/*.local
+**/*.pem
+**/*.key
+**/*.p8
+**/*.p12
+**/*.pfx
+**/secrets.json
+**/secrets.y*ml
+**/secrets.toml
+**/secrets.env
+**/.secrets
