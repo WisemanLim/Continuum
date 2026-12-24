@@ -37,9 +37,9 @@ preflight:  ## 런타임·도구 버전 호환성 점검
 	@echo "=== Preflight: continuum (go + pnpm) ==="
 	@command -v go >/dev/null 2>&1 || (echo "FAIL: Go 미설치 (1.26+)" && exit 1)
 	@go version | awk '{split($$3,v,"go"); split(v[2],n,"."); if(n[1]+0<1 || (n[1]+0==1 && n[2]+0<26)) print "FAIL: Go 1.26+ 필요 (현재: " $$3 ")"}'
-	@command -v node >/dev/null 2>&1 || (echo "FAIL: Node 미설치 (22+)" && exit 1)
-	@node -e 'const m=+process.versions.node.split(".")[0]; if(m<22){console.log("FAIL: Node 22+ 필요 (현재: "+process.version+")");process.exit(1)}'
-	@command -v pnpm >/dev/null 2>&1 || echo "WARN: pnpm 미설치 — corepack enable (apps/* 빌드 필요)"
+	@command -v node >/dev/null 2>&1 || (echo "FAIL: Node 미설치 (26+)" && exit 1)
+	@node -e 'const m=+process.versions.node.split(".")[0]; if(m<26){console.log("FAIL: Node 26+ 필요 (현재: "+process.version+")");process.exit(1)}'
+	@command -v pnpm >/dev/null 2>&1 || echo "WARN: pnpm 미설치 — npm install -g pnpm@11.10.0 (apps/* 빌드 필요)"
 	@command -v docker >/dev/null 2>&1 || echo "WARN: Docker 미설치 — dev/staging/prod 컨테이너 스택 필요"
 	@docker compose version >/dev/null 2>&1 || echo "WARN: docker compose v2 없음 (docker-compose v1 아님)"
 	@[ -x "$(GOREMAN_BIN)" ] || echo "WARN: goreman 미설치 — go install github.com/mattn/goreman@latest (make local-all 필요)"

@@ -103,7 +103,7 @@
 
 ## 사전 요구사항
 
-- Go 1.26+, Node 22+, pnpm (`corepack enable`), GNU Make, Docker Desktop(dev 스택·SMB 접근점 — 없으면 접근점만 비활성)
+- Go 1.26+, Node 26+, pnpm (`npm install -g pnpm@11.10.0`), GNU Make, Docker Desktop(dev 스택·SMB 접근점 — 없으면 접근점만 비활성)
 - goreman: `go install github.com/mattn/goreman@latest` (`$(go env GOPATH)/bin` 을 PATH 에)
 - 데스크톱 빌드: Rust stable (`rustup`, `~/.cargo/bin` 을 PATH 에)
 - E2E: Google Chrome(웹) · `npx playwright install chromium`(확장 — 정식 Chrome 은 `--load-extension` 차단)
@@ -182,7 +182,7 @@ docker compose --env-file .env.dev --profile app exec controller /continuum user
 
 | 명령 | 설명 |
 |------|------|
-| `make preflight` | Go 1.26+·Node 22+ 필수, pnpm·docker·goreman·cargo 점검 |
+| `make preflight` | Go 1.26+·Node 26+ 필수, pnpm·docker·goreman·cargo 점검 |
 | `make test` | `go test ./...` + `pnpm -r --if-present test` (vitest) |
 | `make e2e` | web·확장(+T3 시험 빌드) 빌드 후 Playwright E2E (실제 Controller·Agent·native host) |
 | `make release-check` | 공급망 정적 검증: 재현 빌드(2회 빌드 SHA-256 비교) · THIRD_PARTY_NOTICES 생성 · 릴리즈 설정 lint |

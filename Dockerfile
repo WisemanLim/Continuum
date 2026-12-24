@@ -19,7 +19,7 @@ CMD ["run"]
 # Web UI (apps/web) built once and served by the Controller from /web (same origin, no separate web server)
 FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 WORKDIR /src
-RUN corepack enable && corepack prepare pnpm@11.10.0 --activate
+RUN npm install -g pnpm@11.10.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/

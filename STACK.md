@@ -30,7 +30,7 @@
 | LDAP/AD (P5) | **go-ldap/ldap/v3** — implement P5 사용자 결정 |
 | macOS VFS (P5) | go-fuse + macFUSE(`mount_macfuse`) — 확장 승인 전 BLOCKED. 실험: cgofuse(`third_party/cgofuse` 패치, FUSE-T 우선) `-tags fuset` — macOS 커널 패닉(NFS) 으로 기본 차단 |
 | 진행률·트레이스 (P6) | Agent `Progress` 메시지(250 ms) · 명령 `traceparent` (W3C) — 기존 connect 스트림 위, 새 의존성 없음 |
-| 이미지 (P6) | Controller 이미지에 web UI(`/web`), distroless nonroot, node 22 + pnpm 11.10 빌드 stage |
+| 이미지 (P6) | Controller 이미지에 web UI(`/web`), distroless nonroot, node 26 + pnpm 11.10 빌드 stage |
 | 공급망 (P5) | goreleaser v2 · cosign keyless · notarytool · jsign(Azure Trusted Signing) · GPG · syft · attest-build-provenance · dependabot · govulncheck — 설정 + 정적 검증(사용자 결정), 실 서명은 CI 비밀 |
 | 도메인 | 없음 (COMPLIANCE.md 미생성) |
 
@@ -56,4 +56,4 @@
 
 ## 버전 (실측 설치값)
 
-Go 1.26.4 · Node 22.23 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 7.3 · TypeScript 5.9 · Vitest 3.2 · Playwright 1.63 · wxt 0.21.4 · Tauri 2.12 · modernc sqlite 1.60 · pgx 5.11 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.2.4 · connect-go 1.21 · golang.org/x/sys 0.48 (Windows SCM) · hanwen/go-fuse 2.11 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.14 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.40.
+Go 1.26.4 · Node 26.15 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 7.3 · TypeScript 5.9 · Vitest 3.2 · Playwright 1.63 · wxt 0.21.4 · Tauri 2.12 · modernc sqlite 1.60 · pgx 5.11 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.2.4 · connect-go 1.21 · golang.org/x/sys 0.48 (Windows SCM) · hanwen/go-fuse 2.11 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.14 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.40.

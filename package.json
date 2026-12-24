@@ -2,7 +2,7 @@
   "name": "continuum",
   "private": true,
   "description": "Continuum — web UI / desktop shell / Chrome extension workspace (Go backend lives at repo root)",
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=26" },
   "scripts": {
     "dev": "pnpm --filter @continuum/web dev",
     "build": "pnpm -r --if-present build",
