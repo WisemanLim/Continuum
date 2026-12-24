@@ -55,7 +55,8 @@ test/**/logs/
 .LSOverride
 .Spotlight-V100
 .Trashes
-Icon?
+# Finder folder icon: the name is "Icon" + CR (`Icon?` also hides every icons/ folder when core.ignorecase is on)
+Icon[[:cntrl:]]
 .localized
 Network Trash Folder/
 Temporary Items/
