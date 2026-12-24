@@ -65,7 +65,18 @@ for a in g.get("archives", []):
             check((ROOT / f).exists() or f == "THIRD_PARTY_NOTICES.md", f"archives.files: {f} not found")
 for d in g.get("dockers_v2", []):
     check((ROOT / d["dockerfile"]).exists(), f"dockers_v2: {d['dockerfile']} not found")
-check(any(s.get("artifacts") == "checksum" and s.get("cmd") == "cosign" for s in g.get("signs", [])), "signs: cosign keyless signature of checksums missing")
+    check(all("tolower" in i for i in d.get("images", []) if "GITHUB_REPOSITORY_OWNER" in i), f"dockers_v2 {d['id']}: image names must be lowercase")
+
+
+def keys(node):
+    if isinstance(node, dict):
+        return set(node).union(*map(keys, node.values()))
+    return set().union(*map(keys, node)) if isinstance(node, list) else set()
+
+
+check("if" not in keys(g), ".goreleaser.yaml: `if:` exists only in goreleaser Pro, the open-source version rejects the file")
+signers = [ROOT / s["cmd"] for s in g.get("signs", []) if s.get("artifacts") == "checksum" and "/" in s.get("cmd", "")]
+check(any(p.exists() and p.stat().st_mode & 0o100 and "cosign sign-blob" in p.read_text() for p in signers), "signs: cosign keyless signature of checksums missing")
 check({s.get("artifacts") for s in g.get("sboms", [])} >= {"archive", "package"}, "sboms: archives and packages must get an SBOM")
 # the license notices must cover every released platform with the same build settings
 src = re.search(r"^var targets = \[\]string\{(.*?)^\}", (ROOT / "tools/notices/main.go").read_text(), re.S | re.M)

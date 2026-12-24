@@ -21,6 +21,13 @@ builds:
     flags: [-trimpath]
     ldflags: ["-s -w -buildid= -X continuum/internal/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post: # Windows: Authenticode via Azure Trusted Signing (jsign), in place before archiving; a no-op without the CI secrets (FR-R03)
+        - cmd: >-
+            {{ if and (eq .Os "windows") (isEnvSet "AZURE_SIGNING_ACCOUNT") }}jsign --storetype=TRUSTEDSIGNING
+            "--keystore={{ .Env.AZURE_SIGNING_ENDPOINT }}" --storepass=env:AZURE_ACCESS_TOKEN
+            "--alias={{ .Env.AZURE_SIGNING_ACCOUNT }}/{{ .Env.AZURE_SIGNING_PROFILE }}"
+            --tsaurl=http://timestamp.acs.microsoft.com --tsmode=RFC3161 "{{ .Path }}"{{ end }}
   - <<: *build
     id: controller
     main: ./cmd/controller
@@ -76,43 +83,22 @@ notarize:
         key: "{{ .Env.MACOS_NOTARY_KEY }}"            # base64 AuthKey_*.p8
         wait: true
 
-# Windows: Authenticode via Azure Trusted Signing (jsign) on the .exe files — FR-R03.
-binary_signs:
-  - id: windows-authenticode
-    if: '{{ and (eq .Os "windows") (isEnvSet "AZURE_SIGNING_ACCOUNT") }}'
-    cmd: jsign
-    args:
-      - --storetype=TRUSTEDSIGNING
-      - --keystore={{ .Env.AZURE_SIGNING_ENDPOINT }}
-      - --storepass={{ .Env.AZURE_ACCESS_TOKEN }}
-      - --alias={{ .Env.AZURE_SIGNING_ACCOUNT }}/{{ .Env.AZURE_SIGNING_PROFILE }}
-      - --tsaurl=http://timestamp.acs.microsoft.com
-      - --tsmode=RFC3161
-      - ${artifact}
-    signature: "" # in-place Authenticode signature
-    output: false
-
 # Sigstore keyless signing of the checksum file (covers every archive) — needs `id-token: write` in CI.
+# With GPG_FINGERPRINT also a detached GPG signature for Linux repositories (key imported from a CI secret).
 signs:
-  - id: cosign
-    cmd: cosign
+  - id: checksums
+    cmd: scripts/sign-checksums.sh
     certificate: "${artifact}.pem"
     signature: "${artifact}.sig"
     artifacts: checksum
-    args: ["sign-blob", "--output-certificate=${certificate}", "--output-signature=${signature}", "${artifact}", "--yes"]
-  # Linux repositories: detached GPG signature (key imported from a CI secret)
-  - id: gpg
-    if: '{{ isEnvSet "GPG_FINGERPRINT" }}'
-    artifacts: checksum
-    signature: "${artifact}.asc"
-    args: ["--batch", "--local-user", "{{ .Env.GPG_FINGERPRINT }}", "--armor", "--output", "${signature}", "--detach-sign", "${artifact}"]
+    args: ["${artifact}", "${signature}", "${certificate}"]
 
 dockers_v2:
   - id: controller
     ids: [controller, continuum]
     dockerfile: deploy/release/Dockerfile.controller
     extra_files: [apps/web/dist, THIRD_PARTY_NOTICES.md] # built by the release workflow before goreleaser
-    images: ["ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/continuum-controller"]
+    images: ["ghcr.io/{{ tolower .Env.GITHUB_REPOSITORY_OWNER }}/continuum-controller"]
     tags: ["{{ .Version }}", "latest"]
     platforms: [linux/amd64, linux/arm64]
     sbom: true
@@ -120,7 +106,7 @@ dockers_v2:
     ids: [agent]
     dockerfile: deploy/release/Dockerfile.agent
     extra_files: [THIRD_PARTY_NOTICES.md]
-    images: ["ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/continuum-agent"]
+    images: ["ghcr.io/{{ tolower .Env.GITHUB_REPOSITORY_OWNER }}/continuum-agent"]
     tags: ["{{ .Version }}", "latest"]
     platforms: [linux/amd64, linux/arm64]
     sbom: true
@@ -136,6 +122,8 @@ changelog:
     exclude: ["^docs:", "^test:", "^chore:"]
 
 release:
+  extra_files: # written by scripts/sign-checksums.sh
+    - glob: '{{ if isEnvSet "GPG_FINGERPRINT" }}dist/checksums.txt.asc{{ end }}'
   footer: |
     Verify: `cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig --certificate-identity-regexp 'https://github.com/{{ .Env.GITHUB_REPOSITORY }}/' --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt`
     then `sha256sum -c checksums.txt`. SBOMs (`*.sbom.json`) and build provenance attestations are attached.
