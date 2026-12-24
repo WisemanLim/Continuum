@@ -7,7 +7,7 @@ project_name: continuum
 before:
   hooks:
     - go mod tidy
-    - go run ./tools/notices -o THIRD_PARTY_NOTICES.md # license notices shipped in every archive (FR-R07)
+    - go run ./tools/notices -o THIRD_PARTY_NOTICES.md # license notices shipped in every artifact (FR-R07); needs cargo and pnpm install
 
 # Reproducible builds (FR-S08): no paths, no build ids, commit time as mtime → identical bytes per commit.
 builds:
@@ -111,7 +111,7 @@ dockers_v2:
   - id: controller
     ids: [controller, continuum]
     dockerfile: deploy/release/Dockerfile.controller
-    extra_files: [{ src: apps/web/dist, dst: web }] # built by the release workflow before goreleaser
+    extra_files: [apps/web/dist, THIRD_PARTY_NOTICES.md] # built by the release workflow before goreleaser
     images: ["ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/continuum-controller"]
     tags: ["{{ .Version }}", "latest"]
     platforms: [linux/amd64, linux/arm64]
@@ -119,6 +119,7 @@ dockers_v2:
   - id: agent
     ids: [agent]
     dockerfile: deploy/release/Dockerfile.agent
+    extra_files: [THIRD_PARTY_NOTICES.md]
     images: ["ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/continuum-agent"]
     tags: ["{{ .Version }}", "latest"]
     platforms: [linux/amd64, linux/arm64]

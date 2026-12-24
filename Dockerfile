@@ -11,6 +11,7 @@ RUN mkdir -p /out/data && CGO_ENABLED=0 go build -o /out/controller ./cmd/contro
 # Agent (FR-N04/N08): docker run … continuum-agent run --controller https://controller:8443 --token <CTM1…> --root /disks/d1
 FROM gcr.io/distroless/static-debian12:latest@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2 AS agent
 COPY --from=build /out/continuum-agent /continuum-agent
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/continuum/THIRD_PARTY_NOTICES.md
 ENV CONTINUUM_AGENT_DIR=/state
 VOLUME ["/state"]
 ENTRYPOINT ["/continuum-agent"]
@@ -32,6 +33,7 @@ FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c
 COPY --from=build /out/controller /controller
 COPY --from=build /out/continuum /continuum
 COPY --from=web /src/apps/web/dist /web
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/continuum/THIRD_PARTY_NOTICES.md
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV CONTINUUM_WEB_DIR=/web
 USER 65532:65532

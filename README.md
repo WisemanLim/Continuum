@@ -185,7 +185,7 @@ docker compose --env-file .env.dev --profile app exec controller /continuum user
 | `make preflight` | Go(`go.mod` 의 버전 이상)·Node 26+ 필수, pnpm·docker·goreman·cargo 점검 |
 | `make test` | `go test ./...` + `pnpm -r --if-present test` (vitest) |
 | `make e2e` | web·확장(+T3 시험 빌드) 빌드 후 Playwright E2E (실제 Controller·Agent·native host) |
-| `make release-check` | 공급망 정적 검증: 재현 빌드(2회 빌드 SHA-256 비교) · THIRD_PARTY_NOTICES 생성 · 릴리즈 설정 lint |
+| `make release-check` | 공급망 정적 검증: 재현 빌드(2회 빌드 SHA-256 비교) · THIRD_PARTY_NOTICES 생성(Go·Rust·npm, `cargo`와 `pnpm install` 필요) · 릴리즈 설정 lint |
 | `make deploy` | Controller Helm 배포 (`deploy/helm/continuum`, `database.existingSecret` 필요) |
 | `make help` | 타겟 목록 |
 | `make local-build` | `go mod download && go build ./...` + `pnpm install` + (docker 가능 시) `docker build -t continuum-samba:local deploy/samba` |

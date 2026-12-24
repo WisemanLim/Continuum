@@ -76,6 +76,16 @@ for bid, b in builds.items():
     extra = {"tags", "ignore", "targets", "overrides"} & set(b) or [f for f in b.get("flags", []) if "-tags" in f]
     check(not extra, f"build {bid}: {sorted(extra)} not handled by tools/notices")
 check(any("tools/notices" in h for h in g.get("before", {}).get("hooks", [])), "before.hooks: THIRD_PARTY_NOTICES generation missing")
+# ... and every artifact must ship them (FR-R07)
+NOTICES = "THIRD_PARTY_NOTICES.md"
+check(all(NOTICES in a.get("files", []) for a in g.get("archives", [])), f"archives: {NOTICES} missing")
+check(all(any(c.get("src") == NOTICES for c in n.get("contents", [])) for n in g.get("nfpms", [])), f"nfpms: {NOTICES} missing")
+for d in g.get("dockers_v2", []):
+    check(NOTICES in d.get("extra_files", []), f"dockers_v2 {d['id']}: {NOTICES} missing in extra_files")
+    check(f"COPY {NOTICES} " in (ROOT / d["dockerfile"]).read_text(), f"{d['dockerfile']}: {NOTICES} not copied")
+tauri = json.loads((ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text())
+check(any(k.endswith(f"/{NOTICES}") for k in tauri["bundle"].get("resources", {})), f"tauri.conf.json: {NOTICES} missing in bundle.resources")
+check(NOTICES in (ROOT / "apps/extension/wxt.config.ts").read_text(), f"wxt.config.ts: {NOTICES} missing")
 
 # ---- controller images serve the web UI (E37) ----
 for df in ("Dockerfile", "deploy/release/Dockerfile.controller"):
@@ -83,7 +93,7 @@ for df in ("Dockerfile", "deploy/release/Dockerfile.controller"):
     check("CONTINUUM_WEB_DIR=/web" in t and "/web" in t, f"{df}: web UI not copied to /web")
     check("USER 65532" in t or "nonroot" in t, f"{df}: controller image must run as non-root")
 ctl = [d for d in g.get("dockers_v2", []) if d.get("id") == "controller"]
-check(bool(ctl) and any(str(e.get("src")) == "apps/web/dist" for e in ctl[0].get("extra_files", [])), "dockers_v2 controller: apps/web/dist extra_files missing")
+check(bool(ctl) and "apps/web/dist" in ctl[0].get("extra_files", []), "dockers_v2 controller: apps/web/dist extra_files missing")
 
 # ---- workflows ----
 secret_ref = re.compile(r"\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}")
@@ -110,6 +120,14 @@ for wf in ("ci.yml", "release.yml"):
         check("tauri-action" in text and "wxt submit" in text, f"{rel}: desktop / extension publishing missing")
         bt = "\n".join(str(s.get("run", "")) for s in jobs.get("binaries", {}).get("steps", []))
         check("@continuum/web build" in bt, f"{rel}: binaries job must build the web UI before goreleaser")
+        for jid in ("gate", "desktop", "extension"):
+            steps = "\n".join(str(s.get("run", "")) for s in jobs.get(jid, {}).get("steps", []))
+            check("tools/notices" in steps, f"{rel}: {jid} must generate the license notices")
+        triples = {"ubuntu-22.04": {"x86_64-unknown-linux-gnu"}, "windows-2022": {"x86_64-pc-windows-msvc"},
+                   "macos-14": {"aarch64-apple-darwin", "x86_64-apple-darwin"}}
+        runners = {m.get("os") for m in jobs.get("desktop", {}).get("strategy", {}).get("matrix", {}).get("include", [])}
+        listed = set(re.findall(r'^\t\{"\w+", "([\w-]+)"\},$', (ROOT / "tools/notices/cargo.go").read_text(), re.M))
+        check(set().union(*(triples.get(r, {r}) for r in runners)) == listed, f"{rel}: desktop runners {sorted(map(str, runners))} differ from rustTargets in tools/notices/cargo.go")
         used = set(secret_ref.findall(text)) - {"GITHUB_TOKEN"}
         check(len(used) >= 15, f"{rel}: expected the signing / store secrets, got {sorted(used)}")
     else:

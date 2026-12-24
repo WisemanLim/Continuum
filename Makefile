@@ -63,7 +63,7 @@ e2e:     ## 브라우저 E2E (Playwright: web UI + Chrome 확장, 실제 Control
 	pnpm --filter @continuum/extension build
 	cd apps/extension && CONTINUUM_EXT_NATIVE=required pnpm exec wxt build   # T3 test build (.output-t3)
 	pnpm --filter @continuum/extension e2e
-release-check: ## 공급망 정적 검증 (재현 빌드 · 라이선스 고지 · 릴리즈 설정 lint, 네트워크·서명 없음)
+release-check: ## 공급망 정적 검증 (재현 빌드 · 라이선스 고지(cargo·pnpm install 필요) · 릴리즈 설정 lint, 서명 없음)
 	scripts/repro-check.sh
 	go run ./tools/notices -o THIRD_PARTY_NOTICES.md
 	python3 scripts/release-lint.py

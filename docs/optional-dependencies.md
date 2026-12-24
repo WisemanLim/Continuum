@@ -16,3 +16,17 @@ for the feature that needs them. Licenses are listed because some of them restri
 
 Continuum detects each component at runtime and explains how to install it when it is missing (for example
 `vfs.Available()` and the access-point preflight). Nothing is downloaded automatically.
+
+## Bundled software and base images
+
+`THIRD_PARTY_NOTICES.md` covers what is compiled or bundled into the release artifacts. It is in every archive, at
+`/usr/share/doc/continuum/` in the deb/rpm packages and container images, in the resources of the desktop app and at the
+root of the browser extension. The container images also contain their base image, whose licenses it does not repeat:
+
+| Image | Based on | Licenses of the base |
+|---|---|---|
+| `continuum-controller`, `continuum-agent` | `gcr.io/distroless/static-debian12` (Debian 12 packages: CA certificates, time zones, base files) | `/usr/share/doc/<package>/copyright` in the image |
+| `continuum-samba:local` (built locally, not published) | `debian:bookworm-slim` with the Debian packages samba, mergerfs and fuse3 | `/usr/share/doc/<package>/copyright` in the image |
+
+The desktop AppImage also contains system libraries of the Ubuntu 22.04 build host (WebKitGTK, GTK, GLib and others,
+mostly LGPL).

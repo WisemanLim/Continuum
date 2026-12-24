@@ -11,6 +11,13 @@ export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   // the full console reuses apps/web sources (React UI shared with the desktop shell)
   vite: () => ({ server: { fs: { allow: ["../.."] } }, resolve: { dedupe: ["react", "react-dom"] } }),
+  hooks: {
+    // license notices of the bundled packages (tools/notices), at the root of the extension
+    "build:publicAssets": (wxt, files) => {
+      const name = "THIRD_PARTY_NOTICES.md";
+      files.push({ absoluteSrc: `${wxt.config.root}/../../${name}`, relativeDest: name });
+    },
+  },
   manifest: {
     name: "Continuum",
     description: "Continuum console (T1 remote, T3 with the local agent) — storage pooling by ordinal",

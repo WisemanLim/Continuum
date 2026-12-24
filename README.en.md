@@ -187,7 +187,7 @@ docker compose --env-file .env.dev --profile app exec controller /continuum user
 | `make preflight` | requires Go (at least the `go.mod` version) and Node 26+; checks pnpm, docker, goreman, cargo |
 | `make test` | `go test ./...` + `pnpm -r --if-present test` (vitest) |
 | `make e2e` | build web and extension (+ T3 test build), then Playwright E2E (real controller, agent and native host) |
-| `make release-check` | supply-chain checks: reproducible build (two builds, SHA-256 compare) · THIRD_PARTY_NOTICES · release config lint |
+| `make release-check` | supply-chain checks: reproducible build (two builds, SHA-256 compare) · THIRD_PARTY_NOTICES (Go, Rust, npm; needs `cargo` and `pnpm install`) · release config lint |
 | `make deploy` | Controller Helm deploy (`deploy/helm/continuum`, needs `database.existingSecret`) |
 | `make help` | list targets |
 | `make local-build` | `go mod download && go build ./...` + `pnpm install` + (if Docker is available) `docker build -t continuum-samba:local deploy/samba` |
