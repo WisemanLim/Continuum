@@ -89,8 +89,8 @@ Not implemented: Windows WinFsp VFS · native macOS VFS (E31 BLOCKED; macOS uses
 | DB | SQLite (modernc, WAL, local/M1) · PostgreSQL 17 (pgx, dev/staging/prod) |
 | Hash · IDs | BLAKE3 (zeebo/blake3) · ULID |
 | Disk discovery | gopsutil + diskutil (macOS) / lsblk (Linux) / Get-Volume (Windows) |
-| Web | React 19 · Vite 7 · TypeScript 5.9 · @dnd-kit · Vitest · Playwright |
-| Desktop | Tauri 2.12 + tauri-plugin-shell (sidecar) |
+| Web | React 19 · Vite 8 · TypeScript 7.1 · @dnd-kit · Vitest · Playwright |
+| Desktop | Tauri 2.13 + tauri-plugin-shell (sidecar) |
 | Extension | wxt 0.21 (MV3) |
 | Packages | go modules · pnpm 11 workspaces · cargo |
 | Local processes | goreman (`Procfile.dev`) |

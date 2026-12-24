@@ -87,8 +87,8 @@
 | DB | SQLite(modernc, WAL, local/M1) · PostgreSQL 17(pgx, dev/staging/prod) |
 | 해시·ID | BLAKE3(zeebo/blake3) · ULID |
 | 디스크 탐색 | gopsutil + diskutil(macOS) / lsblk(Linux) / Get-Volume(Windows) |
-| Web | React 19 · Vite 7 · TypeScript 5.9 · @dnd-kit · Vitest · Playwright |
-| 데스크톱 | Tauri 2.12 + tauri-plugin-shell (사이드카) |
+| Web | React 19 · Vite 8 · TypeScript 7.1 · @dnd-kit · Vitest · Playwright |
+| 데스크톱 | Tauri 2.13 + tauri-plugin-shell (사이드카) |
 | 확장 | wxt 0.21 (MV3) |
 | 패키지 | go modules · pnpm 11 workspaces · cargo |
 | 로컬 프로세스 | goreman (`Procfile.dev`) |

@@ -13,7 +13,7 @@
 | 인증 (P3) | 사용자·세션(PBKDF2-SHA256, 표준 라이브러리) + RBAC 5역할 |
 | DB | SQLite(modernc, WAL, local/M1) · PostgreSQL 17(pgx, dev/staging/prod). 스키마는 공용 SQL 1벌 |
 | 프론트 | Vite + React 19 + TypeScript, @dnd-kit, 순수 CSS 디자인 토큰(PRD §8.5) |
-| 데스크톱 | Tauri 2.12 + tauri-plugin-shell (Go Controller 사이드카) |
+| 데스크톱 | Tauri 2.13 + tauri-plugin-shell (Go Controller 사이드카) |
 | 확장 | wxt 0.21 MV3 (사이드 패널 T1 + web UI 재사용 전체 콘솔) |
 | 패키지 | go modules · pnpm 11 workspaces · cargo |
 | 로컬 매니저 | goreman (`Procfile.dev`: controller, web) |
@@ -56,4 +56,4 @@
 
 ## 버전 (실측 설치값)
 
-Go 1.26.4 · Node 26.15 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 7.3 · TypeScript 5.9 · Vitest 3.2 · Playwright 1.63 · wxt 0.21.4 · Tauri 2.12 · modernc sqlite 1.60 · pgx 5.11 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.2.4 · connect-go 1.21 · golang.org/x/sys 0.48 (Windows SCM) · hanwen/go-fuse 2.11 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.14 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.40.
+Go 1.26.4 · Node 26.15 · pnpm 11.10 · Rust 1.98 · React 19.3 · Vite 8.4 · TypeScript 7.1 · Vitest 5.1 · Playwright 1.66 · wxt 0.21.5 · Tauri 2.13 · modernc sqlite 1.60 · pgx 5.11 · cobra 1.10 · gopsutil 4.26 · zeebo/blake3 0.2.4 · connect-go 1.21 · golang.org/x/sys 0.48 (Windows SCM) · hanwen/go-fuse 2.11 · fsnotify 1.10.1 · Helm 3 (lint/template 검증) · go-ldap 3.4.14 · go-asn1-ber 1.5.8 · golang.org/x/crypto 0.54 · golang.org/x/text 0.40.

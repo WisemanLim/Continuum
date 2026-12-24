@@ -1,7 +1,7 @@
 // CTM-EXT-040 T2 browser-local pool (FR-X02): folders granted through the File System Access API form an
 // ordered pool; the extension's placement engine fills them in order (quota per folder, files never split)
 // and verifies every copy by re-reading it (SHA-256 — WebCrypto has no BLAKE3). No Controller needed.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../web/src/styles.css";
 import { parseSize } from "../../../web/src/logic";
@@ -80,43 +80,60 @@ function Pool() {
   const [listing, setListing] = useState<{ name: string; folderId: string }[]>([]);
   const [busy, setBusy] = useState(false);
 
+  // Folder changes are asynchronous, so the `folders` a click handler sees can already be out of date. Changes run
+  // one at a time and each starts from the list the previous one left in `latest`.
+  const latest = useRef<Folder[]>([]);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const enqueue = (job: () => void | Promise<void>) => {
+    const run = queue.current.then(job);
+    queue.current = run.catch(() => {}); // a failed change must not block the next one
+    return run;
+  };
+
   const refresh = async (fs: Folder[]) => {
+    latest.current = fs;
     const out: Folder[] = [];
     for (const f of fs) {
       const ph = f.handle as PermHandle;
       const granted = !ph.queryPermission || (await ph.queryPermission({ mode: "readwrite" })) === "granted";
       out.push({ ...f, granted, usedBytes: granted ? await usage(f.handle).catch(() => 0) : 0 });
     }
+    latest.current = out;
     setFolders(out);
     setListing(await merged(out, "/"));
   };
   useEffect(() => {
-    loadFolders().then(refresh);
+    enqueue(async () => refresh(await loadFolders()));
   }, []);
-  const update = async (fs: Folder[]) => {
-    await saveFolders(fs);
-    await refresh(fs);
-    setPlan(null);
-  };
+  const update = (change: (fs: Folder[]) => Folder[] | Promise<Folder[]>) =>
+    enqueue(async () => {
+      const fs = await change(latest.current);
+      await saveFolders(fs);
+      await refresh(fs);
+      setPlan(null);
+    });
 
   const add = async () => {
-    let handle: FileSystemDirectoryHandle;
-    if (testMode) {
-      const root = await navigator.storage.getDirectory();
-      handle = await root.getDirectoryHandle(`folder-${folders.length + 1}`, { create: true });
-    } else {
+    let picked: FileSystemDirectoryHandle | undefined;
+    if (!testMode) {
       const pick = (window as unknown as { showDirectoryPicker?: DirPicker }).showDirectoryPicker;
       if (!pick) return setLog((l) => [...l, "This browser has no File System Access API."]);
-      handle = await pick({ mode: "readwrite", id: "continuum-pool" });
+      picked = await pick({ mode: "readwrite", id: "continuum-pool" }); // outside the queue: needs the click's user activation
     }
-    await update([...folders, { id: crypto.randomUUID(), name: handle.name, quotaBytes: 1_000_000_000, handle }]);
+    await update(async (fs) => {
+      const handle = picked ?? (await (await navigator.storage.getDirectory()).getDirectoryHandle(`folder-${fs.length + 1}`, { create: true }));
+      return [...fs, { id: crypto.randomUUID(), name: handle.name, quotaBytes: 1_000_000_000, handle }];
+    });
   };
-  const move = (i: number, d: number) => {
-    const fs = [...folders];
-    const [f] = fs.splice(i, 1);
-    fs.splice(i + d, 0, f!);
-    update(fs);
-  };
+  const move = (id: string, d: number) =>
+    update((cur) => {
+      const fs = [...cur];
+      const i = fs.findIndex((f) => f.id === id);
+      if (i < 0 || i + d < 0 || i + d >= fs.length) return cur; // removed or already at the end by an earlier change
+      const [f] = fs.splice(i, 1);
+      fs.splice(i + d, 0, f!);
+      return fs;
+    });
 
   async function merged(fs: Folder[], path: string) {
     const lists = [];
@@ -134,10 +151,11 @@ function Pool() {
     return mergeListings(lists);
   }
 
-  const preview = () => {
-    const items = files.map((f) => ({ path: (dest.replace(/\/+$/, "") + "/" + (f.webkitRelativePath || f.name)).replace(/^\/+/, ""), size: f.size }));
-    setPlan(planPool(folders.map((f) => ({ id: f.id, name: f.name, quotaBytes: f.quotaBytes, usedBytes: f.usedBytes ?? 0 })), items));
-  };
+  const preview = () =>
+    enqueue(() => {
+      const items = files.map((f) => ({ path: (dest.replace(/\/+$/, "") + "/" + (f.webkitRelativePath || f.name)).replace(/^\/+/, ""), size: f.size }));
+      setPlan(planPool(latest.current.map((f) => ({ id: f.id, name: f.name, quotaBytes: f.quotaBytes, usedBytes: f.usedBytes ?? 0 })), items));
+    });
 
   const copy = async () => {
     if (!plan) return;
@@ -165,7 +183,7 @@ function Pool() {
     }
     setLog((l) => [...l, `done: ${ok}/${plan.placements.length} verified (SHA-256), ${plan.unplaced.length} did not fit`]);
     setBusy(false);
-    await refresh(folders);
+    await enqueue(() => refresh(latest.current));
     setPlan(null);
   };
 
@@ -201,7 +219,7 @@ function Pool() {
                       className="btn sm"
                       onClick={async () => {
                         await (f.handle as PermHandle).requestPermission?.({ mode: "readwrite" });
-                        refresh(folders);
+                        enqueue(() => refresh(latest.current));
                       }}
                     >
                       Grant access
@@ -217,18 +235,18 @@ function Pool() {
                     style={{ width: 110 }}
                     onBlur={(e) => {
                       const q = parseSize(e.target.value);
-                      if (q !== null) update(folders.map((x) => (x.id === f.id ? { ...x, quotaBytes: q } : x)));
+                      if (q !== null) update((fs) => fs.map((x) => (x.id === f.id ? { ...x, quotaBytes: q } : x)));
                     }}
                   />
                 </td>
                 <td>
-                  <button className="btn sm" disabled={i === 0} aria-label={`Move ${f.name} up`} onClick={() => move(i, -1)}>
+                  <button className="btn sm" disabled={i === 0} aria-label={`Move ${f.name} up`} onClick={() => move(f.id, -1)}>
                     ↑
                   </button>
-                  <button className="btn sm" disabled={i === folders.length - 1} aria-label={`Move ${f.name} down`} onClick={() => move(i, 1)}>
+                  <button className="btn sm" disabled={i === folders.length - 1} aria-label={`Move ${f.name} down`} onClick={() => move(f.id, 1)}>
                     ↓
                   </button>
-                  <button className="btn sm danger" onClick={() => update(folders.filter((x) => x.id !== f.id))}>
+                  <button className="btn sm danger" onClick={() => update((fs) => fs.filter((x) => x.id !== f.id))}>
                     Remove
                   </button>
                 </td>
