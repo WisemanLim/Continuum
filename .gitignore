@@ -27,6 +27,8 @@ tmp/
 test/**/logs/
 
 # ===== AI / LLM 도구 (Claude Code·OMC·Cursor·Copilot·Aider 등) =====
+# Claude Code 세션 잠금 / Claude Code session lock
+.claude/scheduled_tasks.lock
 # oh-my-claudecode 세션·상태 / OMC sessions & state
 .omc/
 # Aider 작업 파일 / Aider working files

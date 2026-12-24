@@ -16,5 +16,5 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: docker
-    directory: /deploy/release
+    directories: [/, /deploy/release, /deploy/samba]
     schedule: { interval: weekly }

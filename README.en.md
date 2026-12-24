@@ -157,6 +157,13 @@ Desktop and extension:
 pnpm --filter @continuum/desktop dev                  # builds the sidecar + opens the Tauri dev window
 pnpm --filter @continuum/desktop build --bundles app  # Continuum.app (includes the controller sidecar)
 pnpm --filter @continuum/extension build              # .output/chrome-mv3 → chrome://extensions "Load unpacked"
+CONTINUUM_EXTENSION_IDS=<extension id> go run ./cmd/controller # the Controller the extension talks to must allow its id
+```
+
+In containers (`make dev-all`) the host browser is not loopback: set `CONTINUUM_TOKEN` in `.env.<env>` or create the first user inside the container:
+
+```bash
+docker compose --env-file .env.dev --profile app exec controller /continuum user add admin --role system-admin
 ```
 
 ## Make targets
@@ -198,8 +205,10 @@ pnpm --filter @continuum/extension build              # .output/chrome-mv3 → c
 | `CONTROLLER_URL` | URL used by agents and CLI |
 | `DATABASE_URL` | `sqlite:///./local.db` or `postgresql://…` (SQLite on local disk only, NFR-A04) |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | compose postgres |
-| `CONTINUUM_TOKEN` | if set, `/v1/*` requires `Authorization: Bearer` (FR-S02 local token) |
-| `CONTINUUM_ALLOWED_ORIGINS` | allowed CORS origins (default `localhost:5173`, `tauri://localhost`, `chrome-extension://*`); same origin is always allowed |
+| `CONTINUUM_TOKEN` | if set, `/v1/*` requires `Authorization: Bearer` (FR-S02 local token). Empty and no users: **only requests from this machine (loopback)** are answered. `?token=` in the URL is not accepted (it would end up in logs and history) |
+| `CONTINUUM_ALLOWED_HOSTS` | extra `Host` names to accept (comma separated). Loopback, IP addresses and this machine's name always pass, other names get 403 (DNS rebinding) — set it behind a reverse proxy or internal DNS name |
+| `CONTINUUM_EXTENSION_IDS` | allowed Chrome extension ids (comma separated, from `chrome://extensions` or the side panel hint). None by default |
+| `CONTINUUM_ALLOWED_ORIGINS` | allowed CORS origins (default `localhost:5173`, `tauri://localhost`); no wildcards; same origin is always allowed |
 | `CONTINUUM_WEB_DIR` | if set, the controller serves `apps/web/dist` at `/` |
 | `CONTINUUM_AGENT_ADDR` | agent mTLS endpoint (default `127.0.0.1:8443`, `off` = single machine) |
 | `CONTINUUM_AGENT_URL` / `CONTINUUM_AGENT_SANS` | public URL put into token commands / extra server certificate SANs |

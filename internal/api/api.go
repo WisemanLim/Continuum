@@ -41,7 +41,8 @@ type Server struct {
 	E       *transfer.Engine
 	Env     string
 	Token   string   // optional bearer token (FR-S02 local token)
-	Origins []string // allowed CORS origins (exact, or prefix ending with '*')
+	Origins []string // allowed CORS origins (exact)
+	Hosts   []string // extra Host header names (CONTINUUM_ALLOWED_HOSTS); loopback and IP literals always pass
 	WebDir  string   // optional static web UI (apps/web/dist)
 	A       *access.Manager
 	N       *ops.Notifier
@@ -723,7 +724,7 @@ func ok200(v any, err error) (any, error) {
 	return statusResp{200, v}, nil
 }
 
-// guard applies CORS (allowed origins only), JSON-only mutations (blocks CSRF via simple requests) and bearer auth.
+// guard applies the Host allowlist (DNS rebinding), CORS (allowed origins only), JSON-only mutations (blocks CSRF via simple requests) and bearer auth.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -732,12 +733,17 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Approval-Id")
+			w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition") // download file names
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		api := strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/metrics"
+		if api && !s.hostAllowed(r.Host) {
+			writeErr(w, core.Errf(core.CodePermission, "host %s not allowed — add it to CONTINUUM_ALLOWED_HOSTS", r.Host))
+			return
+		}
 		if api && origin != "" && !s.originAllowed(origin, r.Host) {
 			writeErr(w, core.Errf(core.CodePermission, "origin %s not allowed", origin))
 			return
@@ -761,20 +767,22 @@ func (s *Server) guard(next http.Handler) http.Handler {
 }
 
 // authorize authenticates the caller and checks the RBAC matrix (FR-S01, S02).
-// Without users: the optional CONTINUUM_TOKEN is the only gate (single-user mode).
+// Without users: CONTINUUM_TOKEN is the only gate (single-user mode); without it, only this machine is served.
 func (s *Server) authorize(r *http.Request) (*http.Request, error) {
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if tok == "" {
-		tok = r.URL.Query().Get("token") // EventSource / download links cannot send headers
-	}
 	path := r.URL.Path
 	with := func(user, role string) *http.Request {
 		ctx := audit.WithActor(context.WithValue(r.Context(), actorKey{}, user), user)
 		return r.WithContext(context.WithValue(ctx, roleKey{}, role))
 	}
 	if !s.Auth.Enabled(r.Context()) {
-		if s.Token != "" && tok != s.Token && path != "/v1/auth/status" {
-			return nil, core.Errf(core.CodePermission, "missing or invalid token")
+		if path != "/v1/auth/status" {
+			if s.Token == "" && !localRequest(r) {
+				return nil, errLocalOnly
+			}
+			if s.Token != "" && !s.tokenMatches(tok) {
+				return nil, core.Errf(core.CodePermission, "missing or invalid token")
+			}
 		}
 		return with("local", auth.SystemAdmin), nil
 	}
@@ -785,7 +793,7 @@ func (s *Server) authorize(r *http.Request) (*http.Request, error) {
 	switch {
 	case tok == "":
 		return nil, core.Errf(core.CodeUnauthenticated, "login required")
-	case s.Token != "" && tok == s.Token: // automation token = System Admin
+	case s.tokenMatches(tok): // automation token = System Admin
 		user, role = "token", auth.SystemAdmin
 	default:
 		u, ok := s.Auth.Resolve(r.Context(), tok)
@@ -814,12 +822,7 @@ func (s *Server) originAllowed(o, host string) bool {
 	if u, err := url.Parse(o); err == nil && u.Host == host && (u.Scheme == "http" || u.Scheme == "https") {
 		return true
 	}
-	for _, a := range s.Origins {
-		if a == o || (strings.HasSuffix(a, "*") && strings.HasPrefix(o, strings.TrimSuffix(a, "*"))) {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.Origins, o)
 }
 
 func spa(dir string) http.Handler {

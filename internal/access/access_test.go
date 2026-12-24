@@ -79,6 +79,24 @@ func TestLocalMountAndAutoconnect(t *testing.T) {
 	if _, err := RenderLocalMount(v, "nobody", "/x"); err == nil {
 		t.Fatal("no local disk must error")
 	}
+	if !strings.HasPrefix(m.Command, "mkdir -p /mnt/continuum/lab && mergerfs -o ") || m.Source != "/data/d1=RW:/data/p2=NC" {
+		t.Fatalf("command: %+v", m)
+	}
+	for _, bad := range []string{"", "/", "rel", "-o", "/a/../b", "/a\nb"} {
+		if _, err := RenderLocalMount(v, "n1", bad); err == nil {
+			t.Fatalf("mountpoint %q accepted", bad)
+		}
+	}
+	v.Disks[0].DataRoot = "/data/$(id) d'1"
+	if m, err = RenderLocalMount(v, "n1", "/mnt/a b;id"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(m.Command, `mkdir -p '/mnt/a b;id' && `) || !strings.Contains(m.Command, `'/data/$(id) d'\''1=RW:/data/p2=NC'`) {
+		t.Fatalf("unquoted: %s", m.Command)
+	}
+	if !strings.Contains(m.Fstab, `/mnt/a\040b;id  fuse.mergerfs`) {
+		t.Fatalf("fstab: %s", m.Fstab)
+	}
 	p := RenderAutoconnect("com.continuum.smb.lab", "smb://continuum@nas:4445/lab")
 	for _, want := range []string{`mount volume "smb://continuum@nas:4445/lab"`, "<key>StartInterval</key><integer>300</integer>", "SystemConfiguration"} {
 		if !strings.Contains(p, want) {

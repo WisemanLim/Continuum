@@ -24,7 +24,9 @@ agent:
   publicURL: ""                       # https://continuum-agent.example.com:8443 — what agents dial
   sans: ""                            # extra certificate SANs, comma separated
 
-allowedOrigins: ""                    # CORS: UI / extension origins, comma separated
+allowedOrigins: ""                    # CORS: exact UI origins, comma separated
+allowedHosts: ""                      # extra Host names (comma separated); ingress hosts and the service names are added
+extensionIds: ""                      # Chrome extension ids allowed to call the API, comma separated
 extraEnv: []                          # e.g. OpenTelemetry: [{name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector:4318"}]
 
 # /data keeps the private CA (pki), SMB access config and the server secret file (CONTINUUM_SECRETS=file:

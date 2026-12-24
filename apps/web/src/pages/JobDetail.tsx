@@ -1,6 +1,6 @@
 // CTM-TRF-020 Job detail — progress, per-disk placement, items with state filter, errors CSV (FR-T09, T21).
 import { useEffect, useState } from "react";
-import { ApiError, api, jobErrorsCSV, streamProgress, type Job } from "../api";
+import { ApiError, api, downloadWithToken, jobErrorsCSV, streamProgress, type Job } from "../api";
 import { useT } from "../i18n";
 import { fmtETA } from "../logic";
 import { Bar, ErrorState, Status, useBytes, useLoad, useToast } from "../ui";
@@ -109,7 +109,14 @@ export function JobDetail({ id }: { id: string }) {
             ))}
           </select>
           {j.errors_count > 0 && (
-            <a className="btn" href={jobErrorsCSV(j.job_id)} download={`${j.job_id}-errors.csv`}>
+            <a
+              className="btn"
+              href={jobErrorsCSV(j.job_id)}
+              onClick={(e) => {
+                e.preventDefault();
+                downloadWithToken(jobErrorsCSV(j.job_id), `${j.job_id}-errors.csv`).catch((err: ApiError) => toast(err.message, "error"));
+              }}
+            >
               {t("job.errorsCsv")} ({j.errors_count})
             </a>
           )}

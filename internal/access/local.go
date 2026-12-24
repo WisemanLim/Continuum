@@ -2,6 +2,7 @@ package access
 
 import (
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 
@@ -11,7 +12,9 @@ import (
 // LocalMount renders a Linux mergerfs mount of a volume's local disks (FR-A04 "로컬 전용은 mergerfs"):
 // read union in ordinal order; new files go to the first auto-place disk with room (category.create=ff).
 type LocalMount struct {
-	Command     string `json:"command"`      // one-shot mount
+	Command     string `json:"command"`      // one-shot mount, shell-quoted (for display / copy-paste)
+	Options     string `json:"options"`      // mergerfs -o value
+	Source      string `json:"source"`       // mergerfs branches
 	Fstab       string `json:"fstab"`        // /etc/fstab line
 	SystemdUnit string `json:"systemd_unit"` // <escaped>.mount unit
 	UnitName    string `json:"unit_name"`
@@ -34,14 +37,48 @@ func systemdEscapePath(p string) string {
 	return b.String()
 }
 
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
+
+// ValidMountpoint accepts a clean absolute path other than / without control characters.
+func ValidMountpoint(p string) error {
+	if !strings.HasPrefix(p, "/") || p == "/" || path.Clean(p) != strings.TrimSuffix(p, "/") || hasControl(p) {
+		return core.Errf(core.CodeInvalid, "mountpoint %q must be a clean absolute path", p)
+	}
+	return nil
+}
+
+// shellQuote quotes s for POSIX shells unless it only holds characters that never need it.
+func shellQuote(s string) string {
+	safe := func(r rune) bool {
+		return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || strings.ContainsRune("/._-=:,@%+", r)
+	}
+	if s != "" && !strings.ContainsFunc(s, func(r rune) bool { return !safe(r) }) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+var (
+	fstabEscape = strings.NewReplacer(`\`, `\134`, " ", `\040`, "#", `\043`).Replace
+	unitEscape  = strings.NewReplacer("%", "%%").Replace
+)
+
 // RenderLocalMount builds the mount for local disks of v (node = this host).
 func RenderLocalMount(v core.Volume, node, mountpoint string) (LocalMount, error) {
+	if err := ValidMountpoint(mountpoint); err != nil {
+		return LocalMount{}, err
+	}
 	ds := append([]core.Disk(nil), v.Disks...)
 	sort.Slice(ds, func(i, j int) bool { return ds[i].Ordinal < ds[j].Ordinal })
 	var branches []string
 	for _, d := range ds {
 		if d.NodeID != node || d.State == core.StateDisabled {
 			continue
+		}
+		if hasControl(d.DataRoot) {
+			return LocalMount{}, core.Errf(core.CodeInvalid, "disk %s: control characters in its path", d.Name)
 		}
 		mode := "NC"
 		if d.Writable && core.AutoPlace(d.Role) {
@@ -63,8 +100,10 @@ func RenderLocalMount(v core.Volume, node, mountpoint string) (LocalMount, error
 	src := strings.Join(branches, ":")
 	unit := systemdEscapePath(mountpoint) + ".mount"
 	return LocalMount{
-		Command:  fmt.Sprintf("mkdir -p %s && mergerfs -o %s %s %s", mountpoint, opts, src, mountpoint),
-		Fstab:    fmt.Sprintf("%s  %s  fuse.mergerfs  %s,nofail  0 0", src, mountpoint, opts),
+		Command:  fmt.Sprintf("mkdir -p %s && mergerfs -o %s %s %s", shellQuote(mountpoint), shellQuote(opts), shellQuote(src), shellQuote(mountpoint)),
+		Options:  opts,
+		Source:   src,
+		Fstab:    fmt.Sprintf("%s  %s  fuse.mergerfs  %s,nofail  0 0", fstabEscape(src), fstabEscape(mountpoint), opts),
 		UnitName: unit,
 		SystemdUnit: fmt.Sprintf(`[Unit]
 Description=Continuum volume %s (mergerfs, ordinal order)
@@ -78,7 +117,7 @@ Options=%s,nofail
 
 [Install]
 WantedBy=multi-user.target
-`, v.Slug, src, mountpoint, opts),
+`, v.Slug, unitEscape(src), unitEscape(mountpoint), opts),
 	}, nil
 }
 

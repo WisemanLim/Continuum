@@ -1,6 +1,6 @@
 // CTM-SET-010/070 Settings — General (language, theme, units) · Controller connection · About (FR-G07, G13).
 import { useState } from "react";
-import { ApiError, api, controllerURL, diagnosticsURL, setController, token, APPROVAL_ACTIONS, ROLES, type Approval, type Me, type User } from "../api";
+import { ApiError, api, controllerURL, diagnosticsURL, downloadWithToken, setController, token, APPROVAL_ACTIONS, ROLES, type Approval, type Me, type User } from "../api";
 import { useT } from "../i18n";
 import { useLoad, useToast } from "../ui";
 
@@ -93,7 +93,14 @@ export function Settings({ prefs, setPrefs, me }: { prefs: Prefs; setPrefs: (p: 
             <input type="checkbox" checked={maskDiag} onChange={(e) => setMaskDiag(e.target.checked)} /> {t("set.maskPaths")}
           </label>
           <div className="row">
-            <a className="btn" href={diagnosticsURL(maskDiag)} download>
+            <a
+              className="btn"
+              href={diagnosticsURL(maskDiag)}
+              onClick={(e) => {
+                e.preventDefault();
+                downloadWithToken(diagnosticsURL(maskDiag), "continuum-diagnostics.zip").catch((err: ApiError) => toast(err.message, "error"));
+              }}
+            >
               {t("set.downloadDiag")}
             </a>
             <a className="btn" href={`${controllerURL()}/metrics`} target="_blank" rel="noreferrer">
