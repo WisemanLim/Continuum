@@ -1,6 +1,6 @@
 [package]
 name = "continuum-desktop"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2021"
 description = "Continuum desktop shell (Tauri v2). Go controller/agent run as sidecar binaries."
 

@@ -179,7 +179,7 @@ function Shell({ hash, prefs, setPrefs, me }: { hash: string; prefs: Prefs; setP
             </a>
           ))}
         </div>
-        <div className="sidebar-foot">v0.3.0 · P3</div>
+        <div className="sidebar-foot">v0.1.0 · P3</div>
       </nav>
       <div className="main">
         <header className="header">
