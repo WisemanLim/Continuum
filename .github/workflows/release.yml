@@ -156,7 +156,7 @@ jobs:
         run: |
           echo "$KEY" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
           printf 'APPLE_API_ISSUER=%s\nAPPLE_API_KEY=%s\nAPPLE_API_KEY_PATH=%s\n' "$APPLE_API_ISSUER" "$APPLE_API_KEY" "$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
-      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # updater signature (minisign key generated with `tauri signer generate`)
